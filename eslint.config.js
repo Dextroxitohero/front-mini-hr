@@ -27,6 +27,13 @@ export default defineConfig([
     },
   },
   {
+    // Componentes generados por shadcn/ui: exportan variantes (cva) junto al componente.
+    files: ['src/shared/ui/components/**/*.tsx'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
+  {
     files: ['*.config.{js,ts,cjs}'],
     languageOptions: {
       globals: globals.node,
