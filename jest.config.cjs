@@ -5,6 +5,9 @@ module.exports = {
   testMatch: ['**/__tests__/**/*.test.{ts,tsx}', '**/*.test.{ts,tsx}'],
   setupFilesAfterEnv: ['<rootDir>/src/test/setup.ts'],
   moduleNameMapper: {
+    '^@/shared/config/runtime$': '<rootDir>/src/test/config-runtime.mock.ts',
+    // config/index.ts importa './runtime' (usa import.meta.env, que no existe en Jest CJS).
+    '^\./runtime$': '<rootDir>/src/test/config-runtime.mock.ts',
     '^@/(.*)$': '<rootDir>/src/$1',
     '\.(css|less|scss|sass)$': 'identity-obj-proxy',
     '\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot)$': '<rootDir>/src/test/file-mock.ts',
