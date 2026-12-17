@@ -21,9 +21,13 @@ export default defineConfig([
     },
   },
   {
-    files: ['**/*.test.{ts,tsx}', '**/__tests__/**/*.{ts,tsx}'],
+    files: ['**/*.test.{ts,tsx}', '**/__tests__/**/*.{ts,tsx}', 'src/test/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser, ...globals.jest },
+    },
+    rules: {
+      // Utilidades de prueba: no participan en Fast Refresh.
+      'react-refresh/only-export-components': 'off',
     },
   },
   {
