@@ -15,7 +15,10 @@ export function buildContentSecurityPolicy({ connectSrc = [] }: CspOptions = {})
   const directives: Record<string, readonly string[]> = {
     'default-src': ["'self'"],
     'script-src': ["'self'"],
-    'style-src': ["'self'"],
+    // 'unsafe-inline' solo para estilos: Radix (react-remove-scroll) y los toasts inyectan <style>
+    // en tiempo de ejecución. Un nonce exigiría generar la CSP por petición (hosting estático no puede).
+    // Los scripts siguen sin inline ni eval.
+    'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'data:', 'blob:'],
     'font-src': ["'self'"],
     'connect-src': unique(["'self'", ...connectSrc]),

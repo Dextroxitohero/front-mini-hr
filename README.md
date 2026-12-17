@@ -46,6 +46,6 @@ secreto: todo lo que lleva ese prefijo termina en el bundle del navegador.
 
 ## Content-Security-Policy
 
-El build inyecta una CSP en `<meta>` (`src/shared/config/csp.ts`): sin scripts ni estilos inline, sin `eval`, y
+El build inyecta una CSP en `<meta>` (`src/shared/config/csp.ts`): sin scripts inline ni `eval`; estilos inline permitidos (Radix inyecta `<style>` en tiempo de ejecución), y
 `connect-src` limitado a `'self'` y al origen de `VITE_API_BASE_URL`. En `npm run dev` no se aplica porque el HMR
 de Vite usa scripts inline. `frame-ancestors` no funciona en `<meta>`: el hosting debe enviarlo como cabecera HTTP.
