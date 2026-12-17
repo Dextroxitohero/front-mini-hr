@@ -49,3 +49,9 @@ secreto: todo lo que lleva ese prefijo termina en el bundle del navegador.
 El build inyecta una CSP en `<meta>` (`src/shared/config/csp.ts`): sin scripts inline ni `eval`; estilos inline permitidos (Radix inyecta `<style>` en tiempo de ejecución), y
 `connect-src` limitado a `'self'` y al origen de `VITE_API_BASE_URL`. En `npm run dev` no se aplica porque el HMR
 de Vite usa scripts inline. `frame-ancestors` no funciona en `<meta>`: el hosting debe enviarlo como cabecera HTTP.
+
+## CI
+
+`.github/workflows/ci.yml` (GitHub Actions) corre en cada PR y en `main`: `npm ci`, `npm audit --omit=dev --audit-level=high`,
+lint, typecheck, Jest con cobertura y build (con variables públicas de ejemplo). Sin E2E ni integración (ADR-003).
+Las actions están fijadas por SHA.
