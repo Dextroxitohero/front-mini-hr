@@ -1,22 +1,16 @@
-import { useSession } from '@/shared/auth';
-import { Button } from '@/shared/ui/components/button';
+import { EmptyState } from '@/shared/ui/states';
 
 export interface PlaceholderPageProps {
   title: string;
+  description?: string;
 }
 
-/** Página temporal de cada ámbito hasta que existan los layouts (FE-01-002) y módulos (P1+). */
-export function PlaceholderPage({ title }: PlaceholderPageProps) {
-  const { session, signOut } = useSession();
+/** Página temporal dentro de un layout hasta que existan los módulos de dominio (P1+). */
+export function PlaceholderPage({ title, description = 'Esta sección estará disponible próximamente.' }: PlaceholderPageProps) {
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-3 p-6">
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      {session ? <p className="text-muted-foreground">Sesión: {session.displayName}</p> : null}
-      <div>
-        <Button type="button" variant="outline" onClick={signOut}>
-          Cerrar sesión
-        </Button>
-      </div>
-    </main>
+    <div className="flex flex-col gap-6">
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      <EmptyState title="En construcción" description={description} />
+    </div>
   );
 }
