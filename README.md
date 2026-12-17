@@ -33,4 +33,19 @@ El alias `@/` apunta a `src/` en Vite, TypeScript y Jest.
 
 ## Variables de entorno
 
-Ver `.env.example`. Todavía no hay variables; se definen y validan en FE-01-010. Nunca pongas secretos en variables `VITE_*`.
+Copia `.env.example` a `.env.local` (ignorado por Git) y ajusta los valores.
+
+| Variable | Obligatoria | Propósito |
+|---|---|---|
+| `VITE_APP_ENV` | sí | `development`, `staging` o `production` |
+| `VITE_API_BASE_URL` | sí | URL base del Gateway (https; http solo para localhost; sin localhost en production) |
+
+La validación es *fail-closed* (`src/shared/config/public-env.ts`): `npm run build` falla y la app muestra
+"Configuración inválida" si faltan o son inválidas. También aborta si existe una variable `VITE_*` con nombre de
+secreto: todo lo que lleva ese prefijo termina en el bundle del navegador.
+
+## Content-Security-Policy
+
+El build inyecta una CSP en `<meta>` (`src/shared/config/csp.ts`): sin scripts ni estilos inline, sin `eval`, y
+`connect-src` limitado a `'self'` y al origen de `VITE_API_BASE_URL`. En `npm run dev` no se aplica porque el HMR
+de Vite usa scripts inline. `frame-ancestors` no funciona en `<meta>`: el hosting debe enviarlo como cabecera HTTP.
