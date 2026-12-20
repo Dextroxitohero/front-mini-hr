@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router';
 import {
-  MOCK_SESSIONS,
+  AVAILABLE_MOCK_SESSIONS,
   homePathFor,
   safeRedirectPath,
   useSession,
@@ -22,6 +22,9 @@ function readFrom(state: unknown): unknown {
 /**
  * Inicio de sesión **mock** (ADR-004 pendiente). Solo disponible fuera de production:
  * permite elegir una identidad de prueba para recorrer rutas y layouts.
+ *
+ * Doble barrera: en runtime (`appEnv === 'production'`) y en build (`AVAILABLE_MOCK_SESSIONS`
+ * es `null` en un build de production, así que las identidades mock no van en el bundle).
  */
 export function MockLoginPage() {
   const { session, signIn } = useSession();
@@ -33,7 +36,9 @@ export function MockLoginPage() {
     return <Navigate to={safeRedirectPath(readFrom(location.state), homePathFor(session))} replace />;
   }
 
-  if (appEnv === 'production') {
+  const mockSessions = AVAILABLE_MOCK_SESSIONS;
+
+  if (appEnv === 'production' || mockSessions === null) {
     return (
       <main className="mx-auto max-w-md p-8">
         <h1 className="text-2xl font-semibold">Iniciar sesión</h1>
@@ -43,7 +48,7 @@ export function MockLoginPage() {
   }
 
   // La navegación la hace el <Navigate> de arriba en cuanto existe sesión.
-  const handleSignIn = (id: MockSessionId) => signIn(MOCK_SESSIONS[id]);
+  const handleSignIn = (id: MockSessionId) => signIn(mockSessions[id]);
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-4 p-8">

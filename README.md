@@ -44,6 +44,21 @@ La validación es *fail-closed* (`src/shared/config/public-env.ts`): `npm run bu
 "Configuración inválida" si faltan o son inválidas. También aborta si existe una variable `VITE_*` con nombre de
 secreto: todo lo que lleva ese prefijo termina en el bundle del navegador.
 
+## Login mock (hasta ADR-004)
+
+`/login` ofrece identidades de prueba («Entrar como…») solo fuera de production, con dos barreras:
+
+- **Runtime:** `MockLoginPage` no muestra los botones si `appEnv === 'production'`.
+- **Build:** `src/shared/auth/mock-availability.ts` exporta `AVAILABLE_MOCK_SESSIONS`, que vale `null` cuando
+  `VITE_APP_ENV=production`. Vite sustituye `import.meta.env.VITE_APP_ENV` por un literal en el build y Rollup
+  elimina `MOCK_SESSIONS` por tree-shaking, así que las identidades mock (`mock-superadmin`, etc.) no llegan al
+  bundle de production. En `staging` y `development` siguen incluidas.
+
+El código de la app debe usar `AVAILABLE_MOCK_SESSIONS`, nunca importar `MOCK_SESSIONS` directamente (las pruebas sí
+pueden). En Jest, `src/test/setup.ts` sustituye `mock-availability` (sin `import.meta`) por las sesiones mock.
+Comprobación: `VITE_APP_ENV=production VITE_API_BASE_URL=https://gateway.example.invalid npm run build` y
+`grep -rE "mock-superadmin|mock-tenant-admin|mock-employee|mock-tenant" dist/` sin coincidencias.
+
 ## Content-Security-Policy
 
 El build inyecta una CSP en `<meta>` (`src/shared/config/csp.ts`): sin scripts inline ni `eval`; estilos inline permitidos (Radix inyecta `<style>` en tiempo de ejecución), y

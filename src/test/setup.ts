@@ -20,3 +20,11 @@ if (typeof window.matchMedia !== 'function') {
     }),
   });
 }
+
+// src/shared/auth/mock-availability.ts lee import.meta.env (no existe en Jest CJS). En pruebas
+// se comporta como un build no-production: las sesiones mock están disponibles. Las pruebas
+// del build de production lo sustituyen con jest.doMock + jest.isolateModules.
+jest.mock('@/shared/auth/mock-availability', () => ({
+  AVAILABLE_MOCK_SESSIONS: jest.requireActual<typeof import('@/shared/auth/mock-sessions')>('@/shared/auth/mock-sessions')
+    .MOCK_SESSIONS,
+}));
