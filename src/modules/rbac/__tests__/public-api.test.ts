@@ -1,0 +1,45 @@
+import * as rbac from '..';
+import * as rbacApi from '../api';
+import * as mocks from '../mocks';
+
+describe('API pública de @/modules/rbac', () => {
+  it('expone adaptadores, hooks, componentes, keys y constantes', () => {
+    expect(rbac.RBAC_DATA_SOURCE).toBe('mock');
+    expect(rbac.RBAC_MOCK_LATENCY_MS).toBeGreaterThan(0);
+    expect(rbac.RBAC_PERMISSIONS).toEqual({ rolesRead: 'roles:read', permissionsRead: 'permissions:read' });
+    expect(rbac.RBAC_ERROR_CODES).toBe(rbacApi.RBAC_ERROR_CODES);
+    expect(rbac.RBAC_ERROR_STATUS.RBAC_LAST_ADMIN).toBe(409);
+    expect(rbac.roleKeys.list({ sort: 'name' })).toEqual(['rbac-roles', 'list', { sort: 'name' }]);
+    expect(rbac.permissionKeys.all).toEqual(['rbac-permissions']);
+    expect(rbac.effectivePermissionsKey).toEqual(['rbac-permissions', 'effective']);
+    expect(rbac.ROLES_PAGE_SIZE).toBe(20);
+    expect(rbac.ROLE_TYPE_LABELS).toEqual({ system: 'Sistema', custom: 'Personalizado' });
+    expect(rbac.ROLE_SCOPE_LABELS).toEqual({ platform: 'Plataforma', tenant: 'Tenant' });
+    for (const fn of [
+      rbac.createRestRbacApi,
+      rbac.RbacApiProvider,
+      rbac.useRbacApi,
+      rbac.useEffectivePermissions,
+      rbac.useRolesList,
+      rbac.RoleTypeBadge,
+      rbac.RolesPage,
+      rbac.RolesRoute,
+      rbac.RolesTable,
+    ]) {
+      expect(typeof fn).toBe('function');
+    }
+  });
+
+  it('expone los mocks por separado', () => {
+    expect(mocks.MOCK_TENANT_ID).toBe('mock-tenant');
+    expect(mocks.MOCK_OTHER_TENANT_ID).toBe('mock-other-tenant');
+    expect(mocks.MOCK_ROLES).toEqual([...mocks.MOCK_PLATFORM_ROLES, ...mocks.MOCK_TENANT_ROLES]);
+    expect(mocks.MOCK_PERMISSIONS.length).toBeGreaterThan(0);
+    expect(mocks.MOCK_EFFECTIVE_PERMISSIONS.employee).toEqual([]);
+    expect(mocks.MOCK_SESSION_ROLE_IDS.tenant_admin).toBe('role-tenant-admin');
+    expect(mocks.createMockError({ status: 404, code: 'NOT_FOUND' })).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    for (const fn of [mocks.createMockRbacApi, mocks.deriveAuthorizationContext, mocks.buildRbacErrorEnvelope, mocks.mockErrorMessage]) {
+      expect(typeof fn).toBe('function');
+    }
+  });
+});
