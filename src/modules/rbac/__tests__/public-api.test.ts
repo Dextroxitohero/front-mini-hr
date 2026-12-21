@@ -11,12 +11,20 @@ describe('API pública de @/modules/rbac', () => {
       permissionsRead: 'permissions:read',
       platformRolesRead: 'platform-roles:read',
       platformPermissionsRead: 'platform-permissions:read',
+      rolesUpdate: 'roles:update',
+      rolesDelete: 'roles:delete',
     });
     expect(rbac.rolesReadPermission('tenant')).toBe('roles:read');
     expect(rbac.rolesReadPermission('self')).toBe('roles:read');
     expect(rbac.rolesReadPermission('platform')).toBe('platform-roles:read');
     expect(rbac.permissionsReadPermission('tenant')).toBe('permissions:read');
     expect(rbac.permissionsReadPermission('platform')).toBe('platform-permissions:read');
+    expect(rbac.rolesUpdatePermission('tenant')).toBe('roles:update');
+    expect(rbac.rolesDeletePermission('tenant')).toBe('roles:delete');
+    // §11 no define claves de plataforma para editar/eliminar roles: solo lectura en plataforma.
+    expect(rbac.rolesUpdatePermission('platform')).toBeNull();
+    expect(rbac.rolesDeletePermission('platform')).toBeNull();
+    expect(rbac.SYSTEM_ROLE_IMMUTABLE_MESSAGE).toBe('Los roles de sistema no se pueden editar ni eliminar.');
     expect(rbac.RBAC_ERROR_CODES).toBe(rbacApi.RBAC_ERROR_CODES);
     expect(rbac.RBAC_ERROR_STATUS.RBAC_LAST_ADMIN).toBe(409);
     expect(rbac.roleKeys.list({ sort: 'name' })).toEqual(['rbac-roles', 'list', { sort: 'name' }]);
@@ -35,6 +43,10 @@ describe('API pública de @/modules/rbac', () => {
       rbac.RolesPage,
       rbac.RolesRoute,
       rbac.RolesTable,
+      rbac.RoleEditPlaceholder,
+      rbac.useUpdateRole,
+      rbac.useDeleteRole,
+      rbac.isRoleMutable,
     ]) {
       expect(typeof fn).toBe('function');
     }
@@ -47,6 +59,7 @@ describe('API pública de @/modules/rbac', () => {
     expect(mocks.MOCK_PERMISSIONS.length).toBeGreaterThan(0);
     expect(mocks.MOCK_EFFECTIVE_PERMISSIONS.employee).toEqual([]);
     expect(mocks.MOCK_SESSION_ROLE_IDS.tenant_admin).toBe('role-tenant-admin');
+    expect(mocks.MOCK_ROLE_ASSIGNMENTS.map((assignment) => assignment.roleId)).toContain('role-tenant-supervisor');
     expect(mocks.createMockError({ status: 404, code: 'NOT_FOUND' })).toMatchObject({ status: 404, code: 'NOT_FOUND' });
     for (const fn of [mocks.createMockRbacApi, mocks.deriveAuthorizationContext, mocks.buildRbacErrorEnvelope, mocks.mockErrorMessage]) {
       expect(typeof fn).toBe('function');

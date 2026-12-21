@@ -33,7 +33,7 @@ describe('RolesPage', () => {
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((header) => header.textContent);
-    expect(headers).toEqual(['Nombre', 'Descripción', 'Tipo', 'Ámbito', 'Nº de permisos']);
+    expect(headers).toEqual(['Nombre', 'Descripción', 'Tipo', 'Ámbito', 'Nº de permisos', 'Acciones']);
 
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((row) => within(row).getAllByRole('cell')[0]!.textContent)).toEqual([
@@ -53,6 +53,7 @@ describe('RolesPage', () => {
       'Sistema (protegido: no se puede editar ni eliminar)',
       'Tenant',
       '7',
+      'ProtegidoSin acciones: Los roles de sistema no se pueden editar ni eliminar.',
     ]);
 
     const payroll = rows[2]!;

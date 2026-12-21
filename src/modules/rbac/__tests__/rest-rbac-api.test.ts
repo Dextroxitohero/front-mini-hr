@@ -1,4 +1,4 @@
-import { buildPage, mockErrorResponse, mockJsonResponse } from '@/shared/api/testing';
+import { buildPage, mockErrorResponse, mockJsonResponse, mockNoContentResponse } from '@/shared/api/testing';
 import { createTestApi } from '@/shared/api/query/testing';
 import { createRestRbacApi, type AuthorizationContext } from '../api';
 import { MOCK_TENANT_ROLES, deriveAuthorizationContext } from '../mocks';
@@ -46,6 +46,45 @@ describe('createRestRbacApi (contrato §11)', () => {
       status: 422,
       code: 'RBAC_SYSTEM_ROLE_IMMUTABLE',
       requestId: 'req-422',
+    });
+  });
+
+  it('PATCH /roles/{roleId} con el cuerpo { name, description } (FE-05-007 / FE-05-002)', async () => {
+    const role = { ...MOCK_TENANT_ROLES[3]!, name: 'Nómina central' };
+    const { api, calls } = createTestApi(mockJsonResponse(role));
+
+    await expect(createRestRbacApi(api).updateRole(role.id, { name: 'Nómina central' })).resolves.toEqual(role);
+    expect(calls[0]!.url).toBe(`https://gw.test/api/v1/roles/${role.id}`);
+    expect(calls[0]!.init.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ name: 'Nómina central' });
+  });
+
+  it('DELETE /roles/{roleId} → 204 sin cuerpo y codifica el id opaco', async () => {
+    const { api, calls } = createTestApi(mockNoContentResponse());
+
+    await expect(createRestRbacApi(api).deleteRole('rol/../x?y')).resolves.toBeUndefined();
+    expect(calls[0]!.url).toBe('https://gw.test/api/v1/roles/rol%2F..%2Fx%3Fy');
+    expect(calls[0]!.init.method).toBe('DELETE');
+  });
+
+  it.each([
+    [422, 'RBAC_SYSTEM_ROLE_IMMUTABLE'],
+    [409, 'RBAC_ROLE_IN_USE'],
+    [409, 'RBAC_LAST_ADMIN'],
+    [404, 'NOT_FOUND'],
+  ] as const)('DELETE propaga %i %s con folio', async (status, code) => {
+    const { api } = createTestApi(mockErrorResponse(status, code, { requestId: `req-${code}` }));
+
+    await expect(createRestRbacApi(api).deleteRole('role-x')).rejects.toMatchObject({ status, code, requestId: `req-${code}` });
+  });
+
+  it('PATCH propaga 422 RBAC_SYSTEM_ROLE_IMMUTABLE', async () => {
+    const { api } = createTestApi(mockErrorResponse(422, 'RBAC_SYSTEM_ROLE_IMMUTABLE', { requestId: 'req-patch-422' }));
+
+    await expect(createRestRbacApi(api).updateRole('role-tenant-admin', { name: 'x' })).rejects.toMatchObject({
+      status: 422,
+      code: 'RBAC_SYSTEM_ROLE_IMMUTABLE',
+      requestId: 'req-patch-422',
     });
   });
 });
