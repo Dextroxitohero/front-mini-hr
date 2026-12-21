@@ -1,12 +1,13 @@
 import { toApiError } from '@/shared/api/query';
 import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
-import { RBAC_PERMISSIONS } from '../api/types';
+import { rolesReadPermission } from '../api/types';
 import { useEffectivePermissions } from '../hooks/useEffectivePermissions';
 import { RolesTable } from './RolesTable';
 
 /**
  * Página de roles de sistema y personalizados (FE-05-001). Muestra la tabla solo si el contexto
- * efectivo incluye `roles:read`; es control de UX, el backend autoriza cada petición (regla 1).
+ * efectivo incluye el permiso de lectura de roles de su ámbito (`roles:read` en tenant,
+ * `platform-roles:read` en plataforma, §11.2); es control de UX, el backend autoriza cada petición.
  */
 export function RolesPage() {
   const effective = useEffectivePermissions();
@@ -24,7 +25,7 @@ export function RolesPage() {
         onRetry={() => void effective.refetch()}
       />
     );
-  } else if (!effective.can(RBAC_PERMISSIONS.rolesRead)) {
+  } else if (!effective.can(rolesReadPermission(effective.data.scope))) {
     content = <AccessDeniedState description="No tienes permiso para ver los roles." />;
   } else {
     content = <RolesTable />;

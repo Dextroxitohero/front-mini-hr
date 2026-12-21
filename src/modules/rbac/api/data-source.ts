@@ -5,6 +5,9 @@
  * adaptador en memoria (`createMockRbacApi`). Para cambiar al Gateway real basta con poner `'real'`
  * aquí: `RbacApiProvider` construirá `createRestRbacApi(apiClient)`. Es una constante del módulo a
  * propósito (no una variable `VITE_*`): no es configuración por entorno ni contiene secretos.
+ *
+ * Solo aplica a builds de development/staging. En un build de production (`VITE_APP_ENV=production`)
+ * el mock no está en el bundle (`context/mock-availability.ts`) y se usa siempre el adaptador REST.
  */
 export type RbacDataSource = 'mock' | 'real';
 

@@ -77,11 +77,26 @@ export interface RoleListParams extends PaginationParams<RoleSortField> {
   type?: RoleType;
 }
 
-/** Permisos usados por esta pantalla (§11.2). */
+/**
+ * Permisos usados por esta pantalla (§11.2). Claves únicas por ámbito (ADR-008): en el contexto
+ * `platform` se usan las claves con prefijo `platform-`; `roles:read` es solo de tenant.
+ */
 export const RBAC_PERMISSIONS = {
   rolesRead: 'roles:read',
   permissionsRead: 'permissions:read',
+  platformRolesRead: 'platform-roles:read',
+  platformPermissionsRead: 'platform-permissions:read',
 } as const satisfies Record<string, PermissionKey>;
+
+/** Permiso para leer roles (`GET /roles`) en el ámbito del contexto activo (§11.2). */
+export function rolesReadPermission(scope: AuthorizationScope): PermissionKey {
+  return scope === 'platform' ? RBAC_PERMISSIONS.platformRolesRead : RBAC_PERMISSIONS.rolesRead;
+}
+
+/** Permiso para leer el catálogo asignable (`GET /permissions`) en el ámbito del contexto activo (§11.2). */
+export function permissionsReadPermission(scope: AuthorizationScope): PermissionKey {
+  return scope === 'platform' ? RBAC_PERMISSIONS.platformPermissionsRead : RBAC_PERMISSIONS.permissionsRead;
+}
 
 /** Códigos de error del módulo (§11.3). */
 export const RBAC_ERROR_CODES = [

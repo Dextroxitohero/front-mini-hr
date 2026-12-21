@@ -14,7 +14,14 @@ import {
 } from '@/shared/api';
 import type { Session } from '@/shared/auth';
 import type { RbacApi, RbacRequestOptions } from '../api/rbac-api';
-import type { AuthorizationContext, PermissionKey, Role, RoleListParams } from '../api/types';
+import {
+  permissionsReadPermission,
+  rolesReadPermission,
+  type AuthorizationContext,
+  type PermissionKey,
+  type Role,
+  type RoleListParams,
+} from '../api/types';
 import {
   MOCK_EFFECTIVE_PERMISSIONS,
   MOCK_PERMISSIONS,
@@ -150,8 +157,8 @@ export function createMockRbacApi({ session, latencyMs = 0, roles = MOCK_ROLES, 
 
     async listPermissions(options = {}) {
       const context = await begin('listPermissions', options);
-      requirePermission(context, 'permissions:read');
-      // Regla 2: cada contexto ve solo el catálogo de su conjunto (plataforma vs tenant).
+      requirePermission(context, permissionsReadPermission(context.scope));
+      // §11.2: permisos asignables en el ámbito activo (plataforma: `platform`; tenant: `tenant`/`company`/`self`).
       const items = MOCK_PERMISSIONS.filter((permission) =>
         context.scope === 'platform' ? permission.scope === 'platform' : permission.scope !== 'platform',
       );
@@ -160,7 +167,7 @@ export function createMockRbacApi({ session, latencyMs = 0, roles = MOCK_ROLES, 
 
     async listRoles(params = {}, options = {}): Promise<PaginatedResponse<Role>> {
       const context = await begin('listRoles', options);
-      requirePermission(context, 'roles:read');
+      requirePermission(context, rolesReadPermission(context.scope));
 
       const limit = params.limit ?? PAGINATION_DEFAULT_LIMIT;
       if (!Number.isInteger(limit) || limit < 1 || limit > PAGINATION_MAX_LIMIT) {

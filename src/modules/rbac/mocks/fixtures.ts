@@ -12,9 +12,15 @@ export const MOCK_OTHER_TENANT_ID = 'mock-other-tenant';
 const CREATED = '2026-12-01T15:00:00.000Z';
 const UPDATED = '2026-12-15T18:30:00.000Z';
 
-/** Catálogo mock (subconjunto ilustrativo). SuperAdmin no tiene permisos sobre datos sensibles (regla 3). */
+/**
+ * Catálogo mock (subconjunto ilustrativo). Claves únicas por ámbito (ADR-008 / §11.1): las de
+ * plataforma llevan recurso con prefijo `platform-`. SuperAdmin no tiene permisos sobre datos
+ * sensibles (regla 3).
+ */
 export const MOCK_PERMISSIONS: readonly Permission[] = [
-  { key: 'tenants:read', resource: 'tenants', action: 'read', scope: 'platform', description: 'Ver tenants de la plataforma' },
+  { key: 'platform-tenants:read', resource: 'platform-tenants', action: 'read', scope: 'platform', description: 'Ver tenants de la plataforma' },
+  { key: 'platform-roles:read', resource: 'platform-roles', action: 'read', scope: 'platform', description: 'Ver roles de plataforma' },
+  { key: 'platform-permissions:read', resource: 'platform-permissions', action: 'read', scope: 'platform', description: 'Ver el catálogo de permisos de plataforma' },
   { key: 'roles:read', resource: 'roles', action: 'read', scope: 'tenant', description: 'Ver roles del tenant' },
   { key: 'roles:create', resource: 'roles', action: 'create', scope: 'tenant', description: 'Crear roles personalizados' },
   { key: 'roles:update', resource: 'roles', action: 'update', scope: 'tenant', description: 'Editar roles personalizados' },
@@ -98,18 +104,28 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
   },
 ];
 
-export const MOCK_ROLES: readonly Role[] = [...MOCK_PLATFORM_ROLES, ...MOCK_TENANT_ROLES];
+function concatRoles(...groups: readonly (readonly Role[])[]): readonly Role[] {
+  return groups.flat();
+}
+
+/**
+ * Todos los roles mock. La llamada va anotada como pura: un spread de arrays en el nivel superior
+ * cuenta como efecto secundario para Rollup y mantendría los fixtures en el bundle aunque nadie los
+ * use (FE-05-001-FIX: el build de production no debe contener fixtures RBAC).
+ */
+export const MOCK_ROLES: readonly Role[] = /* @__PURE__ */ concatRoles(MOCK_PLATFORM_ROLES, MOCK_TENANT_ROLES);
 
 /**
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
  * - `tenant_admin` → leer roles y catálogo de su tenant.
- * - `superadmin` → leer roles de plataforma (en contexto `platform`), nunca datos de tenants.
+ * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
+ *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
  * - `employee` → ninguno de este módulo.
  */
 export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly PermissionKey[]>> = {
   tenant_admin: ['roles:read', 'permissions:read'],
-  superadmin: ['roles:read', 'permissions:read'],
+  superadmin: ['platform-roles:read', 'platform-permissions:read'],
   employee: [],
 };
 

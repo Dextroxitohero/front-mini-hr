@@ -5,6 +5,8 @@ export {
   RBAC_ERROR_CODES,
   RBAC_ERROR_STATUS,
   RBAC_PERMISSIONS,
+  permissionsReadPermission,
+  rolesReadPermission,
   type AuthorizationContext,
   type AuthorizationContextRole,
   type AuthorizationScope,
