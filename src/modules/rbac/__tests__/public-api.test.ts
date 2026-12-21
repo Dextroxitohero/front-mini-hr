@@ -11,6 +11,7 @@ describe('API pública de @/modules/rbac', () => {
       permissionsRead: 'permissions:read',
       platformRolesRead: 'platform-roles:read',
       platformPermissionsRead: 'platform-permissions:read',
+      rolesCreate: 'roles:create',
       rolesUpdate: 'roles:update',
       rolesDelete: 'roles:delete',
     });
@@ -24,6 +25,10 @@ describe('API pública de @/modules/rbac', () => {
     // §11 no define claves de plataforma para editar/eliminar roles: solo lectura en plataforma.
     expect(rbac.rolesUpdatePermission('platform')).toBeNull();
     expect(rbac.rolesDeletePermission('platform')).toBeNull();
+    expect(rbac.rolesCreatePermission('tenant')).toBe('roles:create');
+    expect(rbac.rolesCreatePermission('platform')).toBeNull();
+    expect(rbac.ROLE_NAME_MAX_LENGTH).toBe(80);
+    expect(rbac.ROLE_DESCRIPTION_MAX_LENGTH).toBe(500);
     expect(rbac.SYSTEM_ROLE_IMMUTABLE_MESSAGE).toBe('Los roles de sistema no se pueden editar ni eliminar.');
     expect(rbac.RBAC_ERROR_CODES).toBe(rbacApi.RBAC_ERROR_CODES);
     expect(rbac.RBAC_ERROR_STATUS.RBAC_LAST_ADMIN).toBe(409);
@@ -43,7 +48,10 @@ describe('API pública de @/modules/rbac', () => {
       rbac.RolesPage,
       rbac.RolesRoute,
       rbac.RolesTable,
-      rbac.RoleEditPlaceholder,
+      rbac.RoleForm,
+      rbac.useCreateRole,
+      rbac.validateRoleForm,
+      rbac.mapRoleServerError,
       rbac.useUpdateRole,
       rbac.useDeleteRole,
       rbac.isRoleMutable,

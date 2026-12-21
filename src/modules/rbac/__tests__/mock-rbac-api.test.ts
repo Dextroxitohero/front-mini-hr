@@ -33,7 +33,7 @@ describe('deriveAuthorizationContext (provisional hasta ADR-004)', () => {
       tenantId: MOCK_TENANT_ID,
       companyIds: [],
       roles: [{ id: 'role-tenant-admin', name: 'Administrador', type: 'system' }],
-      permissions: ['roles:read', 'permissions:read', 'roles:update', 'roles:delete'],
+      permissions: ['roles:read', 'permissions:read', 'roles:update', 'roles:delete', 'roles:create'],
     });
   });
 
@@ -142,7 +142,7 @@ describe('createMockRbacApi', () => {
     // Sesión artificial: contexto de plataforma con los permisos de un admin de tenant.
     const session = { ...MOCK_SESSIONS.superadmin, roles: ['tenant_admin' as const] };
     const api = createMockRbacApi({ session });
-    expect((await api.getEffectivePermissions()).permissions).toEqual(['roles:read', 'permissions:read', 'roles:update', 'roles:delete']);
+    expect((await api.getEffectivePermissions()).permissions).toEqual(['roles:read', 'permissions:read', 'roles:update', 'roles:delete', 'roles:create']);
     expect((await captureError(api.listRoles())).code).toBe('FORBIDDEN');
     expect((await captureError(api.listPermissions())).code).toBe('FORBIDDEN');
   });

@@ -78,6 +78,32 @@ describe('createRestRbacApi (contrato §11)', () => {
     await expect(createRestRbacApi(api).deleteRole('role-x')).rejects.toMatchObject({ status, code, requestId: `req-${code}` });
   });
 
+  it('POST /roles con { name, description } y sin tenantId (FE-05-002)', async () => {
+    const created = { ...MOCK_TENANT_ROLES[3]!, id: 'role-new', name: 'Reclutamiento', permissionCount: 0 };
+    const { api, calls } = createTestApi(mockJsonResponse(created, { status: 201 }));
+
+    await expect(createRestRbacApi(api).createRole({ name: 'Reclutamiento', description: 'Vacantes' })).resolves.toEqual(created);
+    expect(calls[0]!.url).toBe('https://gw.test/api/v1/roles');
+    expect(calls[0]!.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ name: 'Reclutamiento', description: 'Vacantes' });
+  });
+
+  it.each([
+    ['createRole', 400, 'VALIDATION_FAILED', [{ field: 'name', issue: 'too_long' }]],
+    ['createRole', 409, 'CONFLICT', [{ field: 'name', issue: 'duplicate' }]],
+    ['createRole', 422, 'RBAC_PRIVILEGE_ESCALATION', []],
+    ['updateRole', 400, 'VALIDATION_FAILED', [{ field: 'description', issue: 'too_long' }]],
+    ['updateRole', 409, 'CONFLICT', [{ field: 'name', issue: 'duplicate' }]],
+    ['updateRole', 404, 'NOT_FOUND', []],
+    ['updateRole', 403, 'FORBIDDEN', []],
+  ] as const)('%s propaga %i %s con details y folio', async (operation, status, code, details) => {
+    const { api } = createTestApi(mockErrorResponse(status, code, { requestId: `req-${code}`, details: [...details] }));
+    const rest = createRestRbacApi(api);
+    const call = operation === 'createRole' ? rest.createRole({ name: 'x' }) : rest.updateRole('role-x', { name: 'x' });
+
+    await expect(call).rejects.toMatchObject({ status, code, requestId: `req-${code}`, details });
+  });
+
   it('PATCH propaga 422 RBAC_SYSTEM_ROLE_IMMUTABLE', async () => {
     const { api } = createTestApi(mockErrorResponse(422, 'RBAC_SYSTEM_ROLE_IMMUTABLE', { requestId: 'req-patch-422' }));
 

@@ -145,7 +145,7 @@ describe('RolesTable — acciones por fila (FE-05-007)', () => {
   });
 
   describe('criterio 3: intentar editar un rol de sistema no llama a la mutación', () => {
-    it('Editar abre el stub de FE-05-002 solo para roles custom y nunca llama a updateRole', async () => {
+    it('Editar abre el formulario de FE-05-002 solo para roles custom; cancelar no llama a updateRole', async () => {
       const api = mockApi();
       const { user } = renderPage(api);
 
@@ -154,8 +154,8 @@ describe('RolesTable — acciones por fila (FE-05-007)', () => {
 
       await user.click(screen.getByRole('button', { name: 'Editar rol Nómina' }));
       const panel = screen.getByRole('region', { name: 'Editar rol «Nómina»' });
-      expect(panel).toHaveTextContent('El formulario de edición de nombre y descripción estará disponible próximamente.');
-      await user.click(within(panel).getByRole('button', { name: 'Cerrar' }));
+      expect(within(panel).getByLabelText(/Nombre/)).toHaveValue('Nómina');
+      await user.click(within(panel).getByRole('button', { name: 'Cancelar' }));
       expect(screen.queryByRole('region', { name: /Editar rol/ })).not.toBeInTheDocument();
 
       expect(api.updateRole).not.toHaveBeenCalled();
