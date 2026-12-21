@@ -6,7 +6,9 @@ export {
   RBAC_ERROR_STATUS,
   RBAC_PERMISSIONS,
   permissionsReadPermission,
+  rolesDeletePermission,
   rolesReadPermission,
+  rolesUpdatePermission,
   type AuthorizationContext,
   type AuthorizationContextRole,
   type AuthorizationScope,
@@ -21,4 +23,5 @@ export {
   type RoleScope,
   type RoleSortField,
   type RoleType,
+  type RoleUpdateInput,
 } from './types';

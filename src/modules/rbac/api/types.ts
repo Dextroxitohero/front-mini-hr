@@ -77,16 +77,38 @@ export interface RoleListParams extends PaginationParams<RoleSortField> {
   type?: RoleType;
 }
 
+/** Cuerpo de `PATCH /api/v1/roles/{roleId}` (§11.2). El formulario que lo usa es FE-05-002. */
+export interface RoleUpdateInput {
+  name?: string;
+  description?: string;
+}
+
 /**
  * Permisos usados por esta pantalla (§11.2). Claves únicas por ámbito (ADR-008): en el contexto
- * `platform` se usan las claves con prefijo `platform-`; `roles:read` es solo de tenant.
+ * `platform` se usan las claves con prefijo `platform-`; `roles:*` son solo de tenant.
  */
 export const RBAC_PERMISSIONS = {
   rolesRead: 'roles:read',
   permissionsRead: 'permissions:read',
   platformRolesRead: 'platform-roles:read',
   platformPermissionsRead: 'platform-permissions:read',
+  rolesUpdate: 'roles:update',
+  rolesDelete: 'roles:delete',
 } as const satisfies Record<string, PermissionKey>;
+
+/**
+ * Permiso para editar roles (`PATCH /roles/{roleId}`) en el ámbito activo, o `null` si §11 no define
+ * clave para ese ámbito. §11.2 solo define `roles:update` (tenant) y no existe `platform-roles:update`:
+ * en plataforma la pantalla es de solo lectura (ambigüedad reportada en FE-05-007).
+ */
+export function rolesUpdatePermission(scope: AuthorizationScope): PermissionKey | null {
+  return scope === 'platform' ? null : RBAC_PERMISSIONS.rolesUpdate;
+}
+
+/** Igual que `rolesUpdatePermission` para `DELETE /roles/{roleId}` (`roles:delete`, solo tenant). */
+export function rolesDeletePermission(scope: AuthorizationScope): PermissionKey | null {
+  return scope === 'platform' ? null : RBAC_PERMISSIONS.rolesDelete;
+}
 
 /** Permiso para leer roles (`GET /roles`) en el ámbito del contexto activo (§11.2). */
 export function rolesReadPermission(scope: AuthorizationScope): PermissionKey {

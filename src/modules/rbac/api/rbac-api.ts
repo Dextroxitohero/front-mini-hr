@@ -1,5 +1,5 @@
 import { apiClient, type ApiClient, type PaginatedResponse } from '@/shared/api';
-import type { AuthorizationContext, PermissionCatalog, Role, RoleListParams, RoleSortField } from './types';
+import type { AuthorizationContext, PermissionCatalog, Role, RoleListParams, RoleSortField, RoleUpdateInput } from './types';
 
 export interface RbacRequestOptions {
   signal?: AbortSignal;
@@ -18,6 +18,21 @@ export interface RbacApi {
   listPermissions(options?: RbacRequestOptions): Promise<PermissionCatalog>;
   /** `GET /api/v1/roles` (`roles:read`), paginado por cursor (§6), sin `permissionKeys`. */
   listRoles(params?: RoleListParams, options?: RbacRequestOptions): Promise<PaginatedResponse<Role>>;
+  /**
+   * `PATCH /api/v1/roles/{roleId}` (`roles:update`) → `200 Role`. Errores: `RBAC_SYSTEM_ROLE_IMMUTABLE`
+   * (422), `CONFLICT`, `VALIDATION_FAILED`, `NOT_FOUND` (incluye roles de otro tenant).
+   */
+  updateRole(roleId: string, input: RoleUpdateInput, options?: RbacRequestOptions): Promise<Role>;
+  /**
+   * `DELETE /api/v1/roles/{roleId}` (`roles:delete`) → `204`. Errores: `RBAC_SYSTEM_ROLE_IMMUTABLE` (422),
+   * `RBAC_ROLE_IN_USE` (409), `RBAC_LAST_ADMIN` (409), `NOT_FOUND` (incluye roles de otro tenant).
+   */
+  deleteRole(roleId: string, options?: RbacRequestOptions): Promise<void>;
+}
+
+/** El id es opaco: se codifica para que nunca altere la ruta. */
+function rolePath(roleId: string): string {
+  return `/roles/${encodeURIComponent(roleId)}`;
 }
 
 export function createRestRbacApi(client: ApiClient = apiClient): RbacApi {
@@ -34,6 +49,12 @@ export function createRestRbacApi(client: ApiClient = apiClient): RbacApi {
         query: { type },
       });
       return response.data;
+    },
+    async updateRole(roleId, input, { signal } = {}) {
+      return (await client.patch<Role>(rolePath(roleId), input, { signal })).data;
+    },
+    async deleteRole(roleId, { signal } = {}) {
+      await client.delete(rolePath(roleId), { signal });
     },
   };
 }

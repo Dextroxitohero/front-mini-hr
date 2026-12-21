@@ -4,7 +4,14 @@
  */
 import type { ApiErrorCode, ApiErrorEnvelope } from '@/shared/api';
 import type { MockRole } from '@/shared/auth';
-import { RBAC_ERROR_STATUS, type Permission, type PermissionKey, type RbacErrorCode, type Role } from '../api/types';
+import {
+  RBAC_ERROR_STATUS,
+  type Permission,
+  type PermissionKey,
+  type RbacErrorCode,
+  type Role,
+  type RoleAssignment,
+} from '../api/types';
 
 export const MOCK_TENANT_ID = 'mock-tenant';
 export const MOCK_OTHER_TENANT_ID = 'mock-other-tenant';
@@ -116,15 +123,25 @@ function concatRoles(...groups: readonly (readonly Role[])[]): readonly Role[] {
 export const MOCK_ROLES: readonly Role[] = /* @__PURE__ */ concatRoles(MOCK_PLATFORM_ROLES, MOCK_TENANT_ROLES);
 
 /**
+ * Asignaciones activas mock (§11.1 `RoleAssignment`). Con ellas el mock responde `409 RBAC_ROLE_IN_USE`
+ * al eliminar el rol (FE-05-007): «Supervisor de sede» está en uso; «Nómina» no y se puede eliminar.
+ */
+export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
+  { membershipId: 'mock-membership-admin', roleId: 'role-tenant-admin', assignedAt: CREATED, assignedBy: 'mock-superadmin' },
+  { membershipId: 'mock-membership-employee', roleId: 'role-tenant-employee', assignedAt: CREATED, assignedBy: 'mock-tenant-admin' },
+  { membershipId: 'mock-membership-supervisor', roleId: 'role-tenant-supervisor', assignedAt: UPDATED, assignedBy: 'mock-tenant-admin' },
+];
+
+/**
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
- * - `tenant_admin` → leer roles y catálogo de su tenant.
+ * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007).
  * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
  * - `employee` → ninguno de este módulo.
  */
 export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly PermissionKey[]>> = {
-  tenant_admin: ['roles:read', 'permissions:read'],
+  tenant_admin: ['roles:read', 'permissions:read', 'roles:update', 'roles:delete'],
   superadmin: ['platform-roles:read', 'platform-permissions:read'],
   employee: [],
 };
@@ -150,6 +167,7 @@ const BASE_ERROR_MESSAGES: Readonly<Partial<Record<string, string>>> = {
   FORBIDDEN: 'No tienes permiso para realizar esta acción.',
   VALIDATION_FAILED: 'La solicitud contiene campos inválidos.',
   NOT_FOUND: 'No encontramos lo que buscas.',
+  CONFLICT: 'Ya existe un rol con ese nombre.',
   SERVICE_UNAVAILABLE: 'El servicio no está disponible. Intenta de nuevo en unos momentos.',
   INTERNAL_ERROR: 'Ocurrió un error inesperado. Intenta de nuevo en unos momentos.',
 };

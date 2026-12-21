@@ -1,13 +1,19 @@
+import { useMemo, useState } from 'react';
+import { Lock, Pencil, Trash2 } from 'lucide-react';
+import type { ApiError } from '@/shared/api';
 import { toApiError } from '@/shared/api/query';
 import { Button } from '@/shared/ui/components/button';
+import { ConfirmDialog } from '@/shared/ui/confirm';
 import { DataTable, type DataTableColumn } from '@/shared/ui/data-table';
 import { AccessDeniedState, ErrorState } from '@/shared/ui/states';
+import { notify } from '@/shared/ui/toast';
 import type { Role } from '../api/types';
 import { ROLE_SCOPE_LABELS } from '../components/labels';
 import { RoleTypeBadge } from '../components/RoleTypeBadge';
+import { SYSTEM_ROLE_IMMUTABLE_MESSAGE, isRoleMutable, useDeleteRole } from '../hooks/useRoleMutations';
 import { useRolesList } from '../hooks/useRolesList';
 
-const COLUMNS: readonly DataTableColumn<Role>[] = [
+const BASE_COLUMNS: readonly DataTableColumn<Role>[] = [
   { id: 'name', header: 'Nombre', cell: (role) => <span className="font-medium">{role.name}</span> },
   {
     id: 'description',
@@ -32,11 +38,100 @@ const COLUMNS: readonly DataTableColumn<Role>[] = [
   },
 ];
 
-/** Tabla de roles (requiere `roles:read`; el backend vuelve a autorizar con 403 si no). */
-export function RolesTable() {
+export interface RolesTableProps {
+  /**
+   * El actor tiene el permiso de edición del ámbito (`roles:update` en tenant) y hay destino de edición.
+   * Solo UX: el backend vuelve a autorizar.
+   */
+  canEdit?: boolean;
+  /** El actor tiene el permiso de borrado del ámbito (`roles:delete` en tenant). */
+  canDelete?: boolean;
+  /** Destino de "Editar" (punto de extensión de FE-05-002). Nunca se invoca con un rol `system`. */
+  onEditRole?: (role: Role) => void;
+}
+
+interface DeleteFailure {
+  roleName: string;
+  error: ApiError;
+}
+
+/**
+ * Tabla de roles (requiere `roles:read`; el backend vuelve a autorizar con 403 si no). Con permisos
+ * de gestión añade la columna "Acciones": los roles `custom` muestran Editar/Eliminar y los `system`
+ * no tienen acciones, solo el motivo accesible (regla 4, FE-05-007).
+ */
+export function RolesTable({ canEdit = false, canDelete = false, onEditRole }: RolesTableProps = {}) {
   const { roles, isPending, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } =
     useRolesList();
+  const deleteRole = useDeleteRole();
+  const [roleToDelete, setRoleToDelete] = useState<Role | null>(null);
+  const [deleteFailure, setDeleteFailure] = useState<DeleteFailure | null>(null);
   const apiError = error ? toApiError(error) : null;
+
+  const showEdit = canEdit && onEditRole !== undefined;
+  const columns = useMemo<readonly DataTableColumn<Role>[]>(() => {
+    if (!showEdit && !canDelete) {
+      return BASE_COLUMNS;
+    }
+    const editRole = (role: Role) => {
+      // Defensa en profundidad: un rol de sistema nunca llega al destino de edición.
+      if (isRoleMutable(role)) {
+        onEditRole?.(role);
+      }
+    };
+    const actions: DataTableColumn<Role> = {
+      id: 'actions',
+      header: 'Acciones',
+      className: 'text-right',
+      cell: (role) =>
+        isRoleMutable(role) ? (
+          <div className="flex justify-end gap-1">
+            {showEdit ? (
+              <Button type="button" variant="ghost" size="sm" aria-label={`Editar rol ${role.name}`} onClick={() => editRole(role)}>
+                <Pencil aria-hidden="true" />
+                <span aria-hidden="true">Editar</span>
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                aria-label={`Eliminar rol ${role.name}`}
+                onClick={() => setRoleToDelete(role)}
+              >
+                <Trash2 aria-hidden="true" />
+                <span aria-hidden="true">Eliminar</span>
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-role-actions="none">
+            <Lock aria-hidden="true" className="size-3.5" />
+            <span aria-hidden="true">Protegido</span>
+            <span className="sr-only">{`Sin acciones: ${SYSTEM_ROLE_IMMUTABLE_MESSAGE}`}</span>
+          </span>
+        ),
+    };
+    return [...BASE_COLUMNS, actions];
+  }, [showEdit, canDelete, onEditRole]);
+
+  const confirmDelete = async () => {
+    const role = roleToDelete;
+    if (!role) {
+      return;
+    }
+    setDeleteFailure(null);
+    try {
+      await deleteRole.mutateAsync(role);
+      notify.success('Rol eliminado', `«${role.name}» se eliminó.`);
+    } catch (raw) {
+      // Sin cambios locales: la fila permanece y la lista no se invalida. El toast lo emite el
+      // QueryClient (meta.errorToast); aquí queda el error persistente con su folio.
+      setDeleteFailure({ roleName: role.name, error: toApiError(raw) });
+    }
+  };
 
   if (apiError?.code === 'FORBIDDEN' && roles.length === 0) {
     return <AccessDeniedState description="No tienes permiso para ver los roles." />;
@@ -44,10 +139,17 @@ export function RolesTable() {
 
   return (
     <div className="flex flex-col gap-4">
+      {deleteFailure ? (
+        <ErrorState
+          title={`No se pudo eliminar «${deleteFailure.roleName}»`}
+          description={deleteFailure.error.message}
+          requestId={deleteFailure.error.requestId}
+        />
+      ) : null}
       <DataTable
         caption="Roles de sistema y personalizados"
         captionHidden
-        columns={COLUMNS}
+        columns={columns}
         rows={roles}
         getRowId={(role) => role.id}
         isLoading={isPending}
@@ -71,6 +173,19 @@ export function RolesTable() {
           </Button>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={roleToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRoleToDelete(null);
+          }
+        }}
+        title={roleToDelete ? `¿Eliminar el rol «${roleToDelete.name}»?` : 'Eliminar rol'}
+        description="Esta acción no se puede deshacer. Un rol con asignaciones activas no se puede eliminar."
+        confirmLabel="Eliminar"
+        destructive
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

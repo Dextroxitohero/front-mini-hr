@@ -15,17 +15,23 @@ import {
 import type { Session } from '@/shared/auth';
 import type { RbacApi, RbacRequestOptions } from '../api/rbac-api';
 import {
+  RBAC_ERROR_STATUS,
   permissionsReadPermission,
+  rolesDeletePermission,
   rolesReadPermission,
+  rolesUpdatePermission,
   type AuthorizationContext,
   type PermissionKey,
   type Role,
+  type RoleAssignment,
   type RoleListParams,
+  type RoleUpdateInput,
 } from '../api/types';
 import {
   MOCK_EFFECTIVE_PERMISSIONS,
   MOCK_PERMISSIONS,
   MOCK_ROLES,
+  MOCK_ROLE_ASSIGNMENTS,
   MOCK_SESSION_ROLE_IDS,
   mockErrorMessage,
 } from './fixtures';
@@ -46,13 +52,20 @@ export interface MockRbacApiOptions {
   session: Session | null;
   /** Latencia simulada en ms (0 = inmediata). Respeta `AbortSignal`. */
   latencyMs?: number;
-  /** Roles en memoria (por defecto `MOCK_ROLES`); `[]` simula un tenant sin roles. */
+  /**
+   * Roles iniciales (por defecto `MOCK_ROLES`); `[]` simula un tenant sin roles. Se copian: las
+   * mutaciones (`updateRole`, `deleteRole`) cambian solo el estado de esta instancia.
+   */
   roles?: readonly Role[];
+  /** Asignaciones activas (por defecto `MOCK_ROLE_ASSIGNMENTS`); un rol asignado no se elimina (409). */
+  assignments?: readonly RoleAssignment[];
   /** Fuerza un error en una o varias operaciones. */
   failures?: Partial<Record<RbacMockOperation, RbacMockFailure>>;
 }
 
 const CURSOR_PREFIX = 'mock-cursor:';
+const ROLE_NAME_MAX = 80;
+const ROLE_DESCRIPTION_MAX = 500;
 
 export function createMockError(failure: RbacMockFailure): ApiError {
   const requestId = failure.requestId ?? generateRequestId();
@@ -131,7 +144,37 @@ function compareRoles(sort: RoleListParams['sort']): (a: Role, b: Role) => numbe
   };
 }
 
-export function createMockRbacApi({ session, latencyMs = 0, roles = MOCK_ROLES, failures = {} }: MockRbacApiOptions): RbacApi {
+/** Regla 2 y aislamiento: plataforma ve solo roles de plataforma; tenant, solo los de su tenant. */
+function isVisibleIn(context: AuthorizationContext, role: Role): boolean {
+  return context.scope === 'platform'
+    ? role.scope === 'platform'
+    : role.scope === 'tenant' && role.tenantId === context.tenantId;
+}
+
+function validateUpdate(input: RoleUpdateInput): ErrorDetail[] {
+  const details: ErrorDetail[] = [];
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (name.length === 0 || name.length > ROLE_NAME_MAX) {
+      details.push({ field: 'name', issue: name.length === 0 ? 'required' : 'too_long' });
+    }
+  }
+  if (input.description !== undefined && input.description.length > ROLE_DESCRIPTION_MAX) {
+    details.push({ field: 'description', issue: 'too_long' });
+  }
+  return details;
+}
+
+export function createMockRbacApi({
+  session,
+  latencyMs = 0,
+  roles: initialRoles = MOCK_ROLES,
+  assignments = MOCK_ROLE_ASSIGNMENTS,
+  failures = {},
+}: MockRbacApiOptions): RbacApi {
+  // Estado en memoria de esta instancia (el "servidor" simulado).
+  let roles: Role[] = initialRoles.map((role) => ({ ...role }));
+
   async function begin(operation: RbacMockOperation, { signal }: RbacRequestOptions): Promise<AuthorizationContext> {
     await wait(latencyMs, signal);
     const failure = failures[operation];
@@ -144,10 +187,26 @@ export function createMockRbacApi({ session, latencyMs = 0, roles = MOCK_ROLES, 
     return deriveAuthorizationContext(session);
   }
 
-  function requirePermission(context: AuthorizationContext, permission: PermissionKey): void {
-    if (!context.permissions.includes(permission)) {
+  /** `null` = §11 no define clave para el ámbito → `403` como haría el backend. */
+  function requirePermission(context: AuthorizationContext, permission: PermissionKey | null): void {
+    if (permission === null || !context.permissions.includes(permission)) {
       throw createMockError({ status: 403, code: 'FORBIDDEN' });
     }
+  }
+
+  /**
+   * Rol mutable del ámbito del actor. Uno de otro tenant (o de otro ámbito) responde `404 NOT_FOUND`,
+   * sin revelar que existe. Un rol `system` responde `422 RBAC_SYSTEM_ROLE_IMMUTABLE` (regla 4).
+   */
+  function findMutableRole(context: AuthorizationContext, roleId: string): Role {
+    const role = roles.find((candidate) => candidate.id === roleId);
+    if (!role || !isVisibleIn(context, role)) {
+      throw createMockError({ status: 404, code: 'NOT_FOUND' });
+    }
+    if (role.type === 'system') {
+      throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_SYSTEM_ROLE_IMMUTABLE, code: 'RBAC_SYSTEM_ROLE_IMMUTABLE' });
+    }
+    return role;
   }
 
   return {
@@ -181,13 +240,8 @@ export function createMockRbacApi({ session, latencyMs = 0, roles = MOCK_ROLES, 
         }
       }
 
-      // Regla 2 y aislamiento: plataforma ve solo roles de plataforma; tenant, solo los de su tenant.
       const visible = roles
-        .filter((role) =>
-          context.scope === 'platform'
-            ? role.scope === 'platform'
-            : role.scope === 'tenant' && role.tenantId === context.tenantId,
-        )
+        .filter((role) => isVisibleIn(context, role))
         .filter((role) => params.type === undefined || role.type === params.type)
         .sort(compareRoles(params.sort));
 
@@ -200,6 +254,43 @@ export function createMockRbacApi({ session, latencyMs = 0, roles = MOCK_ROLES, 
       const nextOffset = offset + limit;
       const hasMore = nextOffset < visible.length;
       return { items, page: { limit, nextCursor: hasMore ? `${CURSOR_PREFIX}${nextOffset}` : null, hasMore } };
+    },
+
+    async updateRole(roleId, input, options = {}) {
+      const context = await begin('updateRole', options);
+      requirePermission(context, rolesUpdatePermission(context.scope));
+      const role = findMutableRole(context, roleId);
+
+      const details = validateUpdate(input);
+      if (details.length > 0) {
+        throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details });
+      }
+      const name = input.name?.trim();
+      if (
+        name !== undefined &&
+        roles.some((other) => other.id !== role.id && isVisibleIn(context, other) && other.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0)
+      ) {
+        throw createMockError({ status: 409, code: 'CONFLICT', details: [{ field: 'name', issue: 'duplicate' }] });
+      }
+
+      const updated: Role = {
+        ...role,
+        ...(name !== undefined ? { name } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      roles = roles.map((candidate) => (candidate.id === role.id ? updated : candidate));
+      return { ...updated };
+    },
+
+    async deleteRole(roleId, options = {}) {
+      const context = await begin('deleteRole', options);
+      requirePermission(context, rolesDeletePermission(context.scope));
+      const role = findMutableRole(context, roleId);
+      if (assignments.some((assignment) => assignment.roleId === role.id)) {
+        throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_ROLE_IN_USE, code: 'RBAC_ROLE_IN_USE' });
+      }
+      roles = roles.filter((candidate) => candidate.id !== role.id);
     },
   };
 }
