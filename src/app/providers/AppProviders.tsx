@@ -1,16 +1,12 @@
 import type { ReactNode } from 'react';
 import { SessionProvider } from '@/shared/auth';
-import { QueryProvider } from './QueryProvider';
-import { SessionQueryCacheGuard } from './SessionQueryCacheGuard';
+import { SessionScopedQueryProvider } from './SessionScopedQueryProvider';
 
-/** Providers raíz: sesión (mock hasta ADR-004) → TanStack Query (+ limpieza de caché por sesión). */
+/** Providers raíz: sesión (mock hasta ADR-004) → TanStack Query con un cliente por identidad. */
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
-      <QueryProvider>
-        <SessionQueryCacheGuard />
-        {children}
-      </QueryProvider>
+      <SessionScopedQueryProvider>{children}</SessionScopedQueryProvider>
     </SessionProvider>
   );
 }

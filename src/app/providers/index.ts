@@ -1,3 +1,4 @@
 export { AppProviders } from './AppProviders';
 export { QueryProvider, type QueryProviderProps } from './QueryProvider';
-export { SessionQueryCacheGuard } from './SessionQueryCacheGuard';
+export { SessionScopedQueryProvider } from './SessionScopedQueryProvider';
+export { sessionIdentityKey } from './session-identity';

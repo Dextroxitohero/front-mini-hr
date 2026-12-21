@@ -24,6 +24,10 @@
 | 502 / 503 / 504 | sí, hasta 3 | `Retry-After` si viene; si no, backoff |
 | 429 | sí, hasta 3 | `Retry-After` si viene; si no, backoff |
 | `Retry-After` > 30 s | no | el error llega a la UI |
+
+Espera acumulada máxima de una query antes de mostrar el error: ~7 s con backoff, y hasta ~90 s si el
+servidor manda `Retry-After: 30` en los 3 reintentos (se respeta la cabecera; la UI sigue en loading).
+Si una pantalla necesita fallar antes, pasa `retry`/`retryDelay` propios en esa query.
 | 4xx restantes, 500, `ABORTED`, `INVALID_RESPONSE`, no-`ApiError` | no | — |
 
 ## Errores globales
@@ -45,8 +49,10 @@ puede lanzar otra cosa.
 
 - `createQueryKeys('users')` → `all`, `lists()`, `list(params)`, `details()`, `detail(id)`.
 - `cursorQueryOptions({ queryKey, fetchPage, limit })` para `useInfiniteQuery` (§6) + `flattenPages`.
-- Al cambiar la identidad de sesión (usuario/tenant/ámbito) o cerrar sesión, `SessionQueryCacheGuard`
-  vacía el caché.
+- Aislamiento por sesión: `SessionScopedQueryProvider` monta un `QueryClient` nuevo por identidad
+  (usuario + tenant + ámbito) con `key`, en el mismo render del cambio de sesión. Los `useQuery` montados
+  se re-suscriben y vuelven a pedir; el cliente anterior cancela sus queries en vuelo y se vacía. El
+  estado local de React bajo el provider se reinicia al cambiar de identidad (la URL se conserva).
 
 ## Pruebas
 

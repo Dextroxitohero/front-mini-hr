@@ -8,8 +8,9 @@
  * queryClient.invalidateQueries({ queryKey: userKeys.lists() });
  * ```
  *
- * Aislamiento: el caché se vacía al cambiar la identidad de sesión (ver `src/app/providers`), por lo
- * que las keys no necesitan incluir el tenant. Los `params` deben ser serializables (sin funciones).
+ * Aislamiento: la app usa un QueryClient distinto por identidad (usuario + tenant + ámbito) y remonta el
+ * subárbol al cambiarla (`SessionScopedQueryProvider` en `src/app/providers`), así que las keys no
+ * necesitan incluir el tenant: dos identidades nunca comparten caché. Los `params` deben ser serializables (sin funciones).
  */
 export function createQueryKeys<const Resource extends string>(resource: Resource) {
   const all = [resource] as const;
