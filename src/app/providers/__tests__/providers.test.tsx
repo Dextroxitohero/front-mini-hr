@@ -57,6 +57,31 @@ describe('QueryProvider', () => {
     await waitFor(() => expect(seen[0]!.getQueryCache().getAll()).toHaveLength(0));
   });
 
+  it('si la prop client pasa a undefined crea un cliente propio (uno por montaje) y nunca limpia el recibido', async () => {
+    const external = new QueryClient();
+    external.setQueryData(['k'], 1);
+    const seen: QueryClient[] = [];
+    const ui = (client?: QueryClient) => (
+      <QueryProvider client={client}>
+        <ClientProbe onClient={(c) => seen.push(c)} />
+      </QueryProvider>
+    );
+    const { rerender, unmount } = render(ui(external));
+    rerender(ui(undefined));
+    const own = seen.at(-1)!;
+    expect(own).toBeInstanceOf(QueryClient);
+    expect(own).not.toBe(external);
+    rerender(ui(external));
+    expect(seen.at(-1)).toBe(external);
+    rerender(ui(undefined));
+    expect(seen.at(-1)).toBe(own);
+
+    own.setQueryData(['k'], 2);
+    unmount();
+    await waitFor(() => expect(own.getQueryCache().getAll()).toHaveLength(0));
+    expect(external.getQueryData(['k'])).toBe(1);
+  });
+
   it('onUnauthenticated se lee vía ref: cambiar la prop surte efecto sin recrear el cliente', async () => {
     const first = jest.fn();
     const second = jest.fn();
@@ -193,32 +218,91 @@ describe('AppProviders — aislamiento del caché por identidad con useQuery mon
     await waitFor(() => expect(firstSignal!.aborted).toBe(true));
   });
 
-  it('funciona bajo StrictMode (doble montaje de efectos en desarrollo)', async () => {
-    const clients: QueryClient[] = [];
-    const { controls } = setup(
-      (fn) => (
-        <>
-          <ClientProbe onClient={(c) => clients.push(c)} />
-          <UnawareUsers queryFn={fn} />
-        </>
-      ),
-      createUsersQueryFn(),
-      (node) => <StrictMode>{node}</StrictMode>,
-    );
-    await waitFor(() => expect(screen.getByTestId('unaware')).toHaveTextContent(/^T\d$/));
-    // El desmontaje simulado de StrictMode no debe vaciar el cliente vivo (limpieza diferida).
-    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
-    const live = clients.at(-1)!;
-    const shown = screen.getByTestId('unaware').textContent;
-    expect(live.getQueryData(['users', 'list', {}])).toBe(shown);
-    await act(() => live.invalidateQueries({ queryKey: ['users'] }));
-    await waitFor(() => expect(screen.getByTestId('unaware').textContent).not.toBe(shown));
+  describe('bajo StrictMode (doble montaje de efectos en desarrollo)', () => {
+    let clearSpy: jest.SpyInstance;
+    let cancelSpy: jest.SpyInstance;
 
-    const beforeSwitch = screen.getByTestId('unaware').textContent;
-    act(() => controls().signIn(TENANT_ADMIN));
-    expect(screen.getByTestId('unaware')).toHaveTextContent('cargando');
-    await waitFor(() => expect(screen.getByTestId('unaware')).toHaveTextContent(/^T\d$/));
-    expect(screen.getByTestId('unaware').textContent).not.toBe(beforeSwitch);
+    beforeEach(() => {
+      clearSpy = jest.spyOn(QueryClient.prototype, 'clear');
+      cancelSpy = jest.spyOn(QueryClient.prototype, 'cancelQueries');
+    });
+
+    afterEach(() => {
+      clearSpy.mockRestore();
+      cancelSpy.mockRestore();
+    });
+
+    /** Clientes sobre los que se llamó el método espiado (`this` de cada llamada). */
+    const targets = (spy: jest.SpyInstance) => spy.mock.contexts as unknown[];
+    const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    /**
+     * queryFn que **no** lee `signal`: si lo leyera, TanStack Query abortaría la petición por su
+     * cuenta al desuscribirse el observer en el desmontaje simulado y el test no probaría al provider.
+     */
+    function sequence(...responses: Array<() => Promise<string>>) {
+      let calls = 0;
+      return jest.fn<Promise<string>, [{ signal: AbortSignal }]>(() => {
+        calls += 1;
+        return responses[calls - 1]?.() ?? Promise.resolve(`T${calls}`);
+      });
+    }
+    /** Respuesta que llega después del `setTimeout(0)` de la limpieza diferida. */
+    const late = (value: string, ms = 30) => () =>
+      new Promise<string>((resolve) => setTimeout(() => resolve(value), ms));
+    const pending = () => new Promise<string>(() => undefined);
+
+    function strictSetup(queryFn: UsersQueryFn) {
+      const clients: QueryClient[] = [];
+      const result = setup(
+        (fn) => (
+          <>
+            <ClientProbe onClient={(c) => clients.push(c)} />
+            <UnawareUsers queryFn={fn} />
+          </>
+        ),
+        queryFn,
+        (node) => <StrictMode>{node}</StrictMode>,
+      );
+      return { ...result, clients };
+    }
+
+    it('el desmontaje simulado no cancela ni vacía el cliente vivo: una sola petición', async () => {
+      const queryFn = sequence(late('T1'));
+      const { clients } = strictSetup(queryFn);
+      await wait(60);
+      await waitFor(() => expect(screen.getByTestId('unaware')).toHaveTextContent('T1'));
+
+      const live = clients.at(-1)!;
+      expect(new Set(clients).size).toBe(1);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(targets(clearSpy)).not.toContain(live);
+      expect(targets(cancelSpy)).not.toContain(live);
+      expect(live.getQueryData(['users', 'list', {}])).toBe('T1');
+    });
+
+    it('al cambiar la identidad (desmontaje real) el cliente anterior sí se cancela y vacía; el nuevo no', async () => {
+      const queryFn = sequence(pending, late('T2'));
+      const { controls, clients } = strictSetup(queryFn);
+      await wait(10);
+      const previous = clients.at(-1)!;
+      expect(previous.isFetching()).toBe(1); // petición en vuelo durante el cambio
+      expect(targets(cancelSpy)).not.toContain(previous);
+      expect(targets(clearSpy)).not.toContain(previous);
+
+      act(() => controls().signIn(TENANT_ADMIN));
+      const live = clients.at(-1)!;
+      expect(live).not.toBe(previous);
+      await wait(60);
+      await waitFor(() => expect(screen.getByTestId('unaware')).toHaveTextContent('T2'));
+
+      expect(targets(cancelSpy)).toContain(previous);
+      expect(targets(clearSpy)).toContain(previous);
+      expect(previous.getQueryCache().getAll()).toHaveLength(0);
+      expect(targets(clearSpy)).not.toContain(live);
+      expect(targets(cancelSpy)).not.toContain(live);
+      expect(live.getQueryData(['users', 'list', {}])).toBe('T2');
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('el cliente de la identidad anterior se vacía tras el cambio', async () => {
