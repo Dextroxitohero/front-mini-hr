@@ -2,7 +2,9 @@ import { isApiError } from '@/shared/api';
 import { MOCK_SESSIONS } from '@/shared/auth';
 import { RBAC_ERROR_CODES, RBAC_ERROR_STATUS } from '../api';
 import {
+  MOCK_EFFECTIVE_PERMISSIONS,
   MOCK_OTHER_TENANT_ID,
+  MOCK_PERMISSIONS,
   MOCK_TENANT_ID,
   MOCK_TENANT_ROLES,
   buildRbacErrorEnvelope,
@@ -35,11 +37,26 @@ describe('deriveAuthorizationContext (provisional hasta ADR-004)', () => {
     });
   });
 
-  it('superadmin opera en plataforma sin tenant', () => {
+  it('superadmin opera en plataforma sin tenant y solo con claves platform-* (ADR-008)', () => {
     const context = deriveAuthorizationContext(MOCK_SESSIONS.superadmin);
     expect(context.scope).toBe('platform');
     expect(context.tenantId).toBeNull();
-    expect(context.permissions).toContain('roles:read');
+    expect(context.permissions).toEqual(['platform-roles:read', 'platform-permissions:read']);
+    expect(context.permissions).not.toContain('roles:read');
+    expect(context.permissions).not.toContain('permissions:read');
+  });
+
+  it('las claves de los permisos efectivos de plataforma existen en el catálogo de plataforma', () => {
+    const platformKeys = MOCK_PERMISSIONS.filter((permission) => permission.scope === 'platform').map((p) => p.key);
+    for (const key of MOCK_EFFECTIVE_PERMISSIONS.superadmin) {
+      expect(platformKeys).toContain(key);
+    }
+    // Claves únicas por ámbito: ninguna clave de tenant usa el prefijo platform- y viceversa.
+    for (const permission of MOCK_PERMISSIONS) {
+      expect(permission.key.startsWith('platform-')).toBe(permission.scope === 'platform');
+      expect(permission.key).toBe(`${permission.resource}:${permission.action}`);
+    }
+    expect(new Set(MOCK_PERMISSIONS.map((p) => p.key)).size).toBe(MOCK_PERMISSIONS.length);
   });
 
   it('employee no tiene permisos del módulo', () => {
@@ -108,13 +125,33 @@ describe('createMockRbacApi', () => {
     expect((await captureError(api.listPermissions())).status).toBe(403);
   });
 
-  it('el catálogo se separa por conjunto (plataforma vs tenant)', async () => {
+  it('GET /permissions devuelve los permisos asignables del ámbito activo (§11.2)', async () => {
     const tenant = await createMockRbacApi({ session: MOCK_SESSIONS.tenantAdmin }).listPermissions();
-    expect(tenant.items.some((permission) => permission.scope === 'platform')).toBe(false);
+    expect(new Set(tenant.items.map((permission) => permission.scope))).toEqual(new Set(['tenant', 'company', 'self']));
     expect(tenant.items.map((permission) => permission.key)).toContain('roles:read');
 
     const platform = await createMockRbacApi({ session: MOCK_SESSIONS.superadmin }).listPermissions();
     expect(platform.items.every((permission) => permission.scope === 'platform')).toBe(true);
+    expect(platform.items.map((permission) => permission.key)).toEqual(
+      expect.arrayContaining(['platform-roles:read', 'platform-permissions:read']),
+    );
+    expect(platform.items.map((permission) => permission.key)).not.toContain('roles:read');
+  });
+
+  it('en contexto platform las claves de tenant no bastan: roles:read → 403 (claves por ámbito)', async () => {
+    // Sesión artificial: contexto de plataforma con los permisos de un admin de tenant.
+    const session = { ...MOCK_SESSIONS.superadmin, roles: ['tenant_admin' as const] };
+    const api = createMockRbacApi({ session });
+    expect((await api.getEffectivePermissions()).permissions).toEqual(['roles:read', 'permissions:read']);
+    expect((await captureError(api.listRoles())).code).toBe('FORBIDDEN');
+    expect((await captureError(api.listPermissions())).code).toBe('FORBIDDEN');
+  });
+
+  it('en contexto tenant las claves platform-* no bastan → 403', async () => {
+    const session = { ...MOCK_SESSIONS.tenantAdmin, roles: ['superadmin' as const] };
+    const api = createMockRbacApi({ session });
+    expect((await captureError(api.listRoles())).code).toBe('FORBIDDEN');
+    expect((await captureError(api.listPermissions())).code).toBe('FORBIDDEN');
   });
 
   it('puede forzar un error del envelope con su folio', async () => {

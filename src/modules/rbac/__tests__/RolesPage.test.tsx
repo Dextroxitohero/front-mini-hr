@@ -128,6 +128,34 @@ describe('RolesPage', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['platform', ['roles:read', 'permissions:read']],
+    ['tenant', ['platform-roles:read', 'platform-permissions:read']],
+  ] as const)('contexto %s con claves de otro ámbito %j: acceso restringido y no pide la lista', async (scope, permissions) => {
+    const api = mockApi();
+    jest.spyOn(api, 'getEffectivePermissions').mockResolvedValue({
+      userId: 'u-1',
+      scope,
+      tenantId: scope === 'platform' ? null : 'mock-tenant',
+      companyIds: [],
+      roles: [],
+      permissions: [...permissions],
+    });
+    renderRolesPage(api);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso restringido');
+    expect(api.listRoles).not.toHaveBeenCalled();
+  });
+
+  it('SuperAdmin en plataforma con platform-roles:read ve la tabla', async () => {
+    const api = createMockRbacApi({ session: MOCK_SESSIONS.superadmin });
+    jest.spyOn(api, 'listRoles');
+    renderRolesPage(api, MOCK_SESSIONS.superadmin);
+
+    expect(await screen.findByRole('table')).toHaveTextContent('SuperAdmin');
+    expect(api.listRoles).toHaveBeenCalled();
+  });
+
   it('si el backend responde 403 aunque la UI crea tener permiso, muestra acceso restringido', async () => {
     renderRolesPage(mockApi({ failures: { listRoles: { status: 403, code: 'FORBIDDEN' } } }));
 

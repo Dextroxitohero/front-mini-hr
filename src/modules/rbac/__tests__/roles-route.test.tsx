@@ -6,7 +6,13 @@ import { createFetchMock, mockJsonResponse } from '@/shared/api/testing';
 import { MOCK_SESSIONS, SessionProvider, type Session } from '@/shared/auth';
 import { renderInRouter } from '@/test/render';
 import { RbacApiProvider, RolesPage, useRbacApi } from '..';
-import { deriveAuthorizationContext } from '../mocks';
+import * as gate from '../context/mock-availability';
+import { deriveAuthorizationContext, type createMockRbacApi } from '../mocks';
+
+/** Espía la fábrica mock que usa RbacApiProvider (puerta de build no-production en Jest). */
+function spyOnMockFactory() {
+  return jest.spyOn(gate as { AVAILABLE_MOCK_RBAC_API: typeof createMockRbacApi }, 'AVAILABLE_MOCK_RBAC_API');
+}
 
 function renderRoute(path: string, session: Session = MOCK_SESSIONS.tenantAdmin) {
   const queryClient = createTestQueryClient();
@@ -45,6 +51,30 @@ describe('ruta protegida de roles', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Acceso restringido');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  // Caso negativo a nivel de ruta (QA FE-05-001 LOW): la protección del subárbol padre impide montar
+  // la página de roles, de modo que ni siquiera se crea el adaptador ni se piden datos.
+  it.each([
+    ['employee', '/app/roles'],
+    ['tenantAdmin', '/admin/roles'],
+  ] as const)('%s en %s: acceso denegado sin montar la página ni crear el adaptador RBAC', async (id, path) => {
+    const factory = spyOnMockFactory();
+    const { location } = renderRoute(path, MOCK_SESSIONS[id]);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso restringido');
+    expect(location.current?.pathname).not.toBe('/login');
+    expect(screen.queryByRole('heading', { level: 1, name: 'Roles' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Cargando permisos…')).not.toBeInTheDocument();
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('control positivo: tenantAdmin en /app/roles sí crea el adaptador mock', async () => {
+    const factory = spyOnMockFactory();
+    renderRoute('/app/roles', MOCK_SESSIONS.tenantAdmin);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Roles' })).toBeInTheDocument();
+    expect(factory).toHaveBeenCalled();
   });
 });
 

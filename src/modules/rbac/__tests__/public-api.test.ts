@@ -6,7 +6,17 @@ describe('API pública de @/modules/rbac', () => {
   it('expone adaptadores, hooks, componentes, keys y constantes', () => {
     expect(rbac.RBAC_DATA_SOURCE).toBe('mock');
     expect(rbac.RBAC_MOCK_LATENCY_MS).toBeGreaterThan(0);
-    expect(rbac.RBAC_PERMISSIONS).toEqual({ rolesRead: 'roles:read', permissionsRead: 'permissions:read' });
+    expect(rbac.RBAC_PERMISSIONS).toEqual({
+      rolesRead: 'roles:read',
+      permissionsRead: 'permissions:read',
+      platformRolesRead: 'platform-roles:read',
+      platformPermissionsRead: 'platform-permissions:read',
+    });
+    expect(rbac.rolesReadPermission('tenant')).toBe('roles:read');
+    expect(rbac.rolesReadPermission('self')).toBe('roles:read');
+    expect(rbac.rolesReadPermission('platform')).toBe('platform-roles:read');
+    expect(rbac.permissionsReadPermission('tenant')).toBe('permissions:read');
+    expect(rbac.permissionsReadPermission('platform')).toBe('platform-permissions:read');
     expect(rbac.RBAC_ERROR_CODES).toBe(rbacApi.RBAC_ERROR_CODES);
     expect(rbac.RBAC_ERROR_STATUS.RBAC_LAST_ADMIN).toBe(409);
     expect(rbac.roleKeys.list({ sort: 'name' })).toEqual(['rbac-roles', 'list', { sort: 'name' }]);
