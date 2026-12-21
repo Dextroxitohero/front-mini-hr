@@ -24,11 +24,11 @@
 | 502 / 503 / 504 | sí, hasta 3 | `Retry-After` si viene; si no, backoff |
 | 429 | sí, hasta 3 | `Retry-After` si viene; si no, backoff |
 | `Retry-After` > 30 s | no | el error llega a la UI |
+| 4xx restantes, 500, `ABORTED`, `INVALID_RESPONSE`, no-`ApiError` | no | — |
 
 Espera acumulada máxima de una query antes de mostrar el error: ~7 s con backoff, y hasta ~90 s si el
 servidor manda `Retry-After: 30` en los 3 reintentos (se respeta la cabecera; la UI sigue en loading).
 Si una pantalla necesita fallar antes, pasa `retry`/`retryDelay` propios en esa query.
-| 4xx restantes, 500, `ABORTED`, `INVALID_RESPONSE`, no-`ApiError` | no | — |
 
 ## Errores globales
 
