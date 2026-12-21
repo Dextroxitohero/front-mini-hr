@@ -46,7 +46,7 @@ export interface RolesTableProps {
   canEdit?: boolean;
   /** El actor tiene el permiso de borrado del ámbito (`roles:delete` en tenant). */
   canDelete?: boolean;
-  /** Destino de "Editar" (punto de extensión de FE-05-002). Nunca se invoca con un rol `system`. */
+  /** Destino de "Editar" (abre el formulario de FE-05-002). Nunca se invoca con un rol `system`. */
   onEditRole?: (role: Role) => void;
 }
 

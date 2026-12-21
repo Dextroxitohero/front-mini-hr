@@ -1,6 +1,6 @@
 # `src/modules/rbac` — 05-rbac (frontend)
 
-Roles de sistema y personalizables (FE-05-001) y acciones Editar/Eliminar por fila (FE-05-007). Contrato: `contracts/API.md` §11 (**`propuesto`**).
+Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007) y formulario de creación/edición de rol de tenant (FE-05-002). Contrato: `contracts/API.md` §11 (**`propuesto`**).
 Toda la autorización de la UI es **solo UX**: el backend valida cada petición (spec regla 1).
 
 ## Estructura
@@ -8,13 +8,13 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | Ruta | Contenido |
 |---|---|
 | `api/types.ts` | Tipos §11.1 (`Role`, `Permission`, `AuthorizationContext`, …) y códigos `RBAC_*` (§11.3). |
-| `api/rbac-api.ts` | Interfaz `RbacApi` + `createRestRbacApi(client)` (real, cliente REST de `@/shared/api`): `GET /roles`, `PATCH`/`DELETE /roles/{roleId}`, permisos. |
+| `api/rbac-api.ts` | Interfaz `RbacApi` + `createRestRbacApi(client)` (real, cliente REST de `@/shared/api`): `GET`/`POST /roles`, `PATCH`/`DELETE /roles/{roleId}`, permisos. |
 | `api/data-source.ts` | `RBAC_DATA_SOURCE` (`'mock'` por defecto) y latencia del mock. |
 | `mocks/` | `createMockRbacApi` (backend en memoria) y fixtures tipados, incluidos envelopes de error. |
 | `context/` | `RbacApiProvider` / `useRbacApi`: inyección del adaptador; `mock-availability.ts`: puerta de build del mock. |
-| `hooks/` | `useEffectivePermissions` (`GET /permissions/effective`), `useRolesList` (`GET /roles`, cursor §6), `useUpdateRole`/`useDeleteRole` (mutaciones; rechazan roles `system` sin llamar al adaptador). |
+| `hooks/` | `useEffectivePermissions` (`GET /permissions/effective`), `useRolesList` (`GET /roles`, cursor §6), `useCreateRole`, `useUpdateRole`/`useDeleteRole` (mutaciones; editar/eliminar rechazan roles `system` sin llamar al adaptador). |
 | `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `RolesRoute` (entrada de ruta). |
-| `components/RoleEditPlaceholder.tsx` | Stub de edición: **punto de extensión de FE-05-002** (sustituir por el formulario con `useUpdateRole`). |
+| `components/RoleForm.tsx`, `components/role-form-validation.ts` | Formulario crear/editar (FE-05-002) con `FormField`; validación de cliente y mapeo de errores del servidor a campos. |
 
 Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `superadmin`), detrás de
 `RequireAccess`. Dentro, la tabla exige el permiso de lectura de roles **del ámbito del contexto**
@@ -30,7 +30,8 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
 - Eliminar pide confirmación (`ConfirmDialog`); sin actualización optimista. Éxito → `notify.success` e invalida
   `roleKeys.lists()`. Error (`RBAC_SYSTEM_ROLE_IMMUTABLE`, `RBAC_ROLE_IN_USE`, `RBAC_LAST_ADMIN`, `NOT_FOUND`, `FORBIDDEN`…)
   → toast global (`meta.errorToast`) + `ErrorState` persistente con folio; la fila y la caché no cambian.
-- Editar abre `RoleEditPlaceholder` (sin llamadas al servidor) hasta FE-05-002.
+  (Las mutaciones de crear/editar del formulario no usan toast de error: lo muestran en el campo o con folio.)
+- Editar abre el formulario de FE-05-002 (ver abajo).
 
 ## Mock vs real
 
@@ -38,7 +39,8 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
   FE-01-004. El mock emula al backend: `401` sin sesión, `403 FORBIDDEN` sin permiso, roles filtrados por
   ámbito (plataforma vs tenant) y por `tenantId`, cursor opaco, mutaciones en memoria por instancia
   (`422 RBAC_SYSTEM_ROLE_IMMUTABLE` en roles `system`, `409 RBAC_ROLE_IN_USE` con `MOCK_ROLE_ASSIGNMENTS`, `404` para
-  otro tenant, `409 CONFLICT` por nombre duplicado, `400 VALIDATION_FAILED` en PATCH), `400 VALIDATION_FAILED` con `limit`/`cursor`
+  otro tenant, `409 CONFLICT` por nombre duplicado, `400 VALIDATION_FAILED` en POST/PATCH, `422 RBAC_PRIVILEGE_ESCALATION` en POST
+  con permisos no poseídos; `POST` toma el tenant del contexto, nunca del cuerpo), `400 VALIDATION_FAILED` con `limit`/`cursor`
   inválidos, y errores forzados con `failures` (envelope §5 con `requestId`).
 - **Cambiar a real**: en `api/data-source.ts` pon `RBAC_DATA_SOURCE = 'real'` (o `<RbacApiProvider source="real">`).
   Usa `createRestRbacApi(apiClient)` contra el Gateway. No hay variable `VITE_*` nueva a propósito.
@@ -54,6 +56,21 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
 
 | Rol de sesión | Contexto | Permisos |
 |---|---|---|
-| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete` |
+| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create` |
 | `superadmin` | `platform` | `platform-roles:read`, `platform-permissions:read` (solo roles/catálogo de plataforma) |
 | `employee` | `self` | ninguno |
+
+## Formulario de rol de tenant (FE-05-002)
+
+- **Nuevo rol** (cabecera) solo con `roles:create`; **Editar** solo con `roles:update` y solo en roles `custom`
+  (`rolesCreatePermission(scope)` / `rolesUpdatePermission(scope)`; `null` en plataforma → sin formulario).
+- Campos con `FormField`: `name` obligatorio, 1–80 caracteres tras recortar (no vale solo espacios); `description`
+  opcional, ≤ 500. Validación de cliente antes de enviar (foco en el primer campo con error); el backend vuelve a validar.
+- `POST /roles` envía `{ name, description? }` (sin `permissionKeys`: los permisos son FE-05-003; nunca `tenantId`).
+  `PATCH /roles/{roleId}` envía **solo los campos cambiados**; sin cambios no hay petición.
+- Errores del servidor (`mapRoleServerError`): `VALIDATION_FAILED.details[]` → campo (`name`/`description`) con mensajes
+  propios por `issue`; `CONFLICT` → «Ya existe un rol con ese nombre.» en `name`; el resto (`RBAC_SYSTEM_ROLE_IMMUTABLE`,
+  `RBAC_PRIVILEGE_ESCALATION`, `FORBIDDEN`, `NOT_FOUND`, `5xx`) → `ErrorState` con folio. Sin toast global (`meta.errorToast: false`).
+- Éxito → `notify.success` e invalidación de `roleKeys.lists()` (y del detalle al editar); el formulario se cierra.
+- Aislamiento: el formulario abierto se descarta si cambia la identidad de sesión (usuario/ámbito/tenant); el mock
+  asigna el tenant del contexto, no del cuerpo.

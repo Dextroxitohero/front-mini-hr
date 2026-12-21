@@ -1,5 +1,13 @@
 import { apiClient, type ApiClient, type PaginatedResponse } from '@/shared/api';
-import type { AuthorizationContext, PermissionCatalog, Role, RoleListParams, RoleSortField, RoleUpdateInput } from './types';
+import type {
+  AuthorizationContext,
+  PermissionCatalog,
+  Role,
+  RoleCreateInput,
+  RoleListParams,
+  RoleSortField,
+  RoleUpdateInput,
+} from './types';
 
 export interface RbacRequestOptions {
   signal?: AbortSignal;
@@ -18,6 +26,12 @@ export interface RbacApi {
   listPermissions(options?: RbacRequestOptions): Promise<PermissionCatalog>;
   /** `GET /api/v1/roles` (`roles:read`), paginado por cursor (§6), sin `permissionKeys`. */
   listRoles(params?: RoleListParams, options?: RbacRequestOptions): Promise<PaginatedResponse<Role>>;
+  /**
+   * `POST /api/v1/roles` (`roles:create`) → `201 Role`. Errores: `VALIDATION_FAILED` (`details` por campo),
+   * `CONFLICT` (nombre duplicado en el tenant), `RBAC_PRIVILEGE_ESCALATION`. El tenant lo decide el backend
+   * por el contexto de la sesión: el cuerpo nunca lleva `tenantId`.
+   */
+  createRole(input: RoleCreateInput, options?: RbacRequestOptions): Promise<Role>;
   /**
    * `PATCH /api/v1/roles/{roleId}` (`roles:update`) → `200 Role`. Errores: `RBAC_SYSTEM_ROLE_IMMUTABLE`
    * (422), `CONFLICT`, `VALIDATION_FAILED`, `NOT_FOUND` (incluye roles de otro tenant).
@@ -49,6 +63,9 @@ export function createRestRbacApi(client: ApiClient = apiClient): RbacApi {
         query: { type },
       });
       return response.data;
+    },
+    async createRole(input, { signal } = {}) {
+      return (await client.post<Role>('/roles', input, { signal })).data;
     },
     async updateRole(roleId, input, { signal } = {}) {
       return (await client.patch<Role>(rolePath(roleId), input, { signal })).data;

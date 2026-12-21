@@ -135,13 +135,14 @@ export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
 /**
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
- * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007).
+ * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007);
+ *   crear roles personalizados (FE-05-002).
  * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
  * - `employee` → ninguno de este módulo.
  */
 export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly PermissionKey[]>> = {
-  tenant_admin: ['roles:read', 'permissions:read', 'roles:update', 'roles:delete'],
+  tenant_admin: ['roles:read', 'permissions:read', 'roles:update', 'roles:delete', 'roles:create'],
   superadmin: ['platform-roles:read', 'platform-permissions:read'],
   employee: [],
 };

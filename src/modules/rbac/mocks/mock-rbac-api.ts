@@ -16,7 +16,10 @@ import type { Session } from '@/shared/auth';
 import type { RbacApi, RbacRequestOptions } from '../api/rbac-api';
 import {
   RBAC_ERROR_STATUS,
+  ROLE_DESCRIPTION_MAX_LENGTH,
+  ROLE_NAME_MAX_LENGTH,
   permissionsReadPermission,
+  rolesCreatePermission,
   rolesDeletePermission,
   rolesReadPermission,
   rolesUpdatePermission,
@@ -64,8 +67,6 @@ export interface MockRbacApiOptions {
 }
 
 const CURSOR_PREFIX = 'mock-cursor:';
-const ROLE_NAME_MAX = 80;
-const ROLE_DESCRIPTION_MAX = 500;
 
 export function createMockError(failure: RbacMockFailure): ApiError {
   const requestId = failure.requestId ?? generateRequestId();
@@ -151,15 +152,16 @@ function isVisibleIn(context: AuthorizationContext, role: Role): boolean {
     : role.scope === 'tenant' && role.tenantId === context.tenantId;
 }
 
-function validateUpdate(input: RoleUpdateInput): ErrorDetail[] {
+/** Validación de DTO como la haría el backend (`400 VALIDATION_FAILED` con `details` por campo). */
+function validateRoleInput(input: RoleUpdateInput, { nameRequired }: { nameRequired: boolean }): ErrorDetail[] {
   const details: ErrorDetail[] = [];
-  if (input.name !== undefined) {
-    const name = input.name.trim();
-    if (name.length === 0 || name.length > ROLE_NAME_MAX) {
+  if (input.name !== undefined || nameRequired) {
+    const name = (input.name ?? '').trim();
+    if (name.length === 0 || name.length > ROLE_NAME_MAX_LENGTH) {
       details.push({ field: 'name', issue: name.length === 0 ? 'required' : 'too_long' });
     }
   }
-  if (input.description !== undefined && input.description.length > ROLE_DESCRIPTION_MAX) {
+  if (input.description !== undefined && input.description.length > ROLE_DESCRIPTION_MAX_LENGTH) {
     details.push({ field: 'description', issue: 'too_long' });
   }
   return details;
@@ -174,6 +176,20 @@ export function createMockRbacApi({
 }: MockRbacApiOptions): RbacApi {
   // Estado en memoria de esta instancia (el "servidor" simulado).
   let roles: Role[] = initialRoles.map((role) => ({ ...role }));
+  let createdCount = 0;
+
+  /** Nombre único por tenant (sin distinguir mayúsculas ni acentos) → `409 CONFLICT` en `name`. */
+  function assertUniqueName(context: AuthorizationContext, name: string, exceptRoleId: string | null): void {
+    const taken = roles.some(
+      (other) =>
+        other.id !== exceptRoleId &&
+        isVisibleIn(context, other) &&
+        other.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0,
+    );
+    if (taken) {
+      throw createMockError({ status: 409, code: 'CONFLICT', details: [{ field: 'name', issue: 'duplicate' }] });
+    }
+  }
 
   async function begin(operation: RbacMockOperation, { signal }: RbacRequestOptions): Promise<AuthorizationContext> {
     await wait(latencyMs, signal);
@@ -256,21 +272,53 @@ export function createMockRbacApi({
       return { items, page: { limit, nextCursor: hasMore ? `${CURSOR_PREFIX}${nextOffset}` : null, hasMore } };
     },
 
+    async createRole(input, options = {}) {
+      const context = await begin('createRole', options);
+      requirePermission(context, rolesCreatePermission(context.scope));
+
+      const details = validateRoleInput(input, { nameRequired: true });
+      if (details.length > 0) {
+        throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details });
+      }
+      const permissionKeys = input.permissionKeys ?? [];
+      // Regla 6: solo se otorgan permisos que el actor posee (nunca de plataforma en un rol de tenant).
+      if (permissionKeys.some((key) => !context.permissions.includes(key) || key.startsWith('platform-'))) {
+        throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_PRIVILEGE_ESCALATION, code: 'RBAC_PRIVILEGE_ESCALATION' });
+      }
+      const name = input.name.trim();
+      assertUniqueName(context, name, null);
+
+      const now = new Date().toISOString();
+      createdCount += 1;
+      const created: Role = {
+        id: `mock-role-created-${createdCount}`,
+        name,
+        ...(input.description ? { description: input.description } : {}),
+        type: 'custom',
+        scope: 'tenant',
+        // Aislamiento: el tenant sale del contexto de la sesión, nunca del cuerpo.
+        tenantId: context.tenantId,
+        permissionKeys: [...permissionKeys],
+        permissionCount: permissionKeys.length,
+        createdAt: now,
+        updatedAt: now,
+      };
+      roles = [...roles, created];
+      return { ...created };
+    },
+
     async updateRole(roleId, input, options = {}) {
       const context = await begin('updateRole', options);
       requirePermission(context, rolesUpdatePermission(context.scope));
       const role = findMutableRole(context, roleId);
 
-      const details = validateUpdate(input);
+      const details = validateRoleInput(input, { nameRequired: false });
       if (details.length > 0) {
         throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details });
       }
       const name = input.name?.trim();
-      if (
-        name !== undefined &&
-        roles.some((other) => other.id !== role.id && isVisibleIn(context, other) && other.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0)
-      ) {
-        throw createMockError({ status: 409, code: 'CONFLICT', details: [{ field: 'name', issue: 'duplicate' }] });
+      if (name !== undefined) {
+        assertUniqueName(context, name, role.id);
       }
 
       const updated: Role = {

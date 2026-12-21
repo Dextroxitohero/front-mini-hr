@@ -77,11 +77,26 @@ export interface RoleListParams extends PaginationParams<RoleSortField> {
   type?: RoleType;
 }
 
-/** Cuerpo de `PATCH /api/v1/roles/{roleId}` (§11.2). El formulario que lo usa es FE-05-002. */
+/**
+ * Cuerpo de `POST /api/v1/roles` (§11.2). `permissionKeys` es opcional en el contrato; el formulario de
+ * FE-05-002 no lo envía (la edición de permisos es FE-05-003): el rol nace sin permisos. Nunca lleva
+ * `tenantId`: el backend lo toma del contexto de la sesión.
+ */
+export interface RoleCreateInput {
+  name: string;
+  description?: string;
+  permissionKeys?: PermissionKey[];
+}
+
+/** Cuerpo de `PATCH /api/v1/roles/{roleId}` (§11.2). Lo usa el formulario de FE-05-002. */
 export interface RoleUpdateInput {
   name?: string;
   description?: string;
 }
+
+/** Límites de los campos del rol (criterio FE-05-002): `name` 1–80 sin solo espacios, `description` ≤ 500. */
+export const ROLE_NAME_MAX_LENGTH = 80;
+export const ROLE_DESCRIPTION_MAX_LENGTH = 500;
 
 /**
  * Permisos usados por esta pantalla (§11.2). Claves únicas por ámbito (ADR-008): en el contexto
@@ -92,9 +107,18 @@ export const RBAC_PERMISSIONS = {
   permissionsRead: 'permissions:read',
   platformRolesRead: 'platform-roles:read',
   platformPermissionsRead: 'platform-permissions:read',
+  rolesCreate: 'roles:create',
   rolesUpdate: 'roles:update',
   rolesDelete: 'roles:delete',
 } as const satisfies Record<string, PermissionKey>;
+
+/**
+ * Permiso para crear roles (`POST /roles`) en el ámbito activo, o `null` si §11 no lo define. Solo existe
+ * `roles:create` (tenant); en plataforma no se crean roles desde la UI (mismo criterio que FE-05-007).
+ */
+export function rolesCreatePermission(scope: AuthorizationScope): PermissionKey | null {
+  return scope === 'platform' ? null : RBAC_PERMISSIONS.rolesCreate;
+}
 
 /**
  * Permiso para editar roles (`PATCH /roles/{roleId}`) en el ámbito activo, o `null` si §11 no define

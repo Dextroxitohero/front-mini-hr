@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, generateRequestId } from '@/shared/api';
 import { roleKeys } from '../api/query-keys';
-import type { Role, RoleUpdateInput } from '../api/types';
+import type { Role, RoleCreateInput, RoleUpdateInput } from '../api/types';
 import { useRbacApi } from '../context/rbac-api-context';
 
 export const SYSTEM_ROLE_IMMUTABLE_MESSAGE = 'Los roles de sistema no se pueden editar ni eliminar.';
@@ -37,9 +37,26 @@ export interface UpdateRoleVariables {
 }
 
 /**
- * `PATCH /roles/{roleId}` (`roles:update`). Punto de extensión para el formulario de FE-05-002: la
- * tabla de FE-05-007 aún no lo invoca. Sin actualización optimista: si el servidor rechaza
- * (`RBAC_SYSTEM_ROLE_IMMUTABLE`, `CONFLICT`, …) la caché no cambia.
+ * `POST /roles` (`roles:create`), usado por el formulario de FE-05-002. Sin toast global de error: el
+ * formulario muestra `details` campo a campo y el resto como error con folio. Éxito → invalida la lista.
+ */
+export function useCreateRole() {
+  const api = useRbacApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: [...roleKeys.all, 'create'],
+    mutationFn: (input: RoleCreateInput) => api.createRole(input),
+    meta: { errorToast: false },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: roleKeys.lists() });
+    },
+  });
+}
+
+/**
+ * `PATCH /roles/{roleId}` (`roles:update`), usado por el formulario de FE-05-002. Sin actualización
+ * optimista: si el servidor rechaza (`RBAC_SYSTEM_ROLE_IMMUTABLE`, `CONFLICT`, `VALIDATION_FAILED`, …) la
+ * caché no cambia. Sin toast global: el formulario muestra el error en el campo o con folio.
  */
 export function useUpdateRole() {
   const api = useRbacApi();
@@ -50,7 +67,7 @@ export function useUpdateRole() {
       assertMutable(role);
       return api.updateRole(role.id, input);
     },
-    meta: { errorToast: 'No se pudo editar el rol' },
+    meta: { errorToast: false },
     onSuccess: async (_updated, { role }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: roleKeys.lists() }),
