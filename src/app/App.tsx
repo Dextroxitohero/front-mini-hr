@@ -1,12 +1,12 @@
+import { AppProviders } from '@/app/providers';
 import { AppRouter } from '@/app/router';
-import { SessionProvider } from '@/shared/auth';
 import { Toaster } from '@/shared/ui/toast';
 
 export function App() {
   return (
-    <SessionProvider>
+    <AppProviders>
       <AppRouter />
       <Toaster position="top-right" closeButton />
-    </SessionProvider>
+    </AppProviders>
   );
 }
