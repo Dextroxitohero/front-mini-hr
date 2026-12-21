@@ -1,4 +1,4 @@
-import { House, Building2, Users, UserRound, type LucideIcon } from 'lucide-react';
+import { House, Building2, Users, UserRound, ShieldCheck, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -15,11 +15,13 @@ export interface NavItem {
 export const PLATFORM_NAV: readonly NavItem[] = [
   { to: '/admin', label: 'Inicio', icon: House, end: true },
   { to: '/admin/tenants', label: 'Tenants', icon: Building2 },
+  { to: '/admin/roles', label: 'Roles', icon: ShieldCheck },
 ];
 
 export const TENANT_NAV: readonly NavItem[] = [
   { to: '/app', label: 'Inicio', icon: House, end: true },
   { to: '/app/empleados', label: 'Empleados', icon: Users },
+  { to: '/app/roles', label: 'Roles', icon: ShieldCheck },
 ];
 
 export const EMPLOYEE_NAV: readonly NavItem[] = [

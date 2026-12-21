@@ -1,0 +1,156 @@
+/**
+ * Datos mock tipados de 05-rbac según `contracts/API.md` §11 (`propuesto`). Provisionales hasta
+ * BE-05 / ADR-004: los ids son opacos de ejemplo y el catálogo no es el definitivo del backend.
+ */
+import type { ApiErrorCode, ApiErrorEnvelope } from '@/shared/api';
+import type { MockRole } from '@/shared/auth';
+import { RBAC_ERROR_STATUS, type Permission, type PermissionKey, type RbacErrorCode, type Role } from '../api/types';
+
+export const MOCK_TENANT_ID = 'mock-tenant';
+export const MOCK_OTHER_TENANT_ID = 'mock-other-tenant';
+
+const CREATED = '2026-12-01T15:00:00.000Z';
+const UPDATED = '2026-12-15T18:30:00.000Z';
+
+/** Catálogo mock (subconjunto ilustrativo). SuperAdmin no tiene permisos sobre datos sensibles (regla 3). */
+export const MOCK_PERMISSIONS: readonly Permission[] = [
+  { key: 'tenants:read', resource: 'tenants', action: 'read', scope: 'platform', description: 'Ver tenants de la plataforma' },
+  { key: 'roles:read', resource: 'roles', action: 'read', scope: 'tenant', description: 'Ver roles del tenant' },
+  { key: 'roles:create', resource: 'roles', action: 'create', scope: 'tenant', description: 'Crear roles personalizados' },
+  { key: 'roles:update', resource: 'roles', action: 'update', scope: 'tenant', description: 'Editar roles personalizados' },
+  { key: 'roles:delete', resource: 'roles', action: 'delete', scope: 'tenant', description: 'Eliminar roles personalizados' },
+  { key: 'permissions:read', resource: 'permissions', action: 'read', scope: 'tenant', description: 'Ver el catálogo de permisos' },
+  { key: 'role-assignments:read', resource: 'role-assignments', action: 'read', scope: 'tenant', description: 'Ver asignaciones de roles' },
+  { key: 'employees:read', resource: 'employees', action: 'read', scope: 'company', description: 'Ver empleados de la empresa' },
+  { key: 'profile:read', resource: 'profile', action: 'read', scope: 'self', description: 'Ver mi perfil' },
+];
+
+/** Roles de plataforma: solo `system`, sin tenant (regla 2). */
+export const MOCK_PLATFORM_ROLES: readonly Role[] = [
+  {
+    id: 'role-platform-superadmin',
+    name: 'SuperAdmin',
+    description: 'Administra la plataforma. No accede a datos sensibles de los tenants.',
+    type: 'system',
+    scope: 'platform',
+    tenantId: null,
+    permissionCount: 3,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+  },
+];
+
+/** Roles del tenant mock (sistema + personalizados) y uno de otro tenant que nunca debe verse. */
+export const MOCK_TENANT_ROLES: readonly Role[] = [
+  {
+    id: 'role-tenant-admin',
+    name: 'Administrador',
+    description: 'Administra el tenant: usuarios, roles y configuración.',
+    type: 'system',
+    scope: 'tenant',
+    tenantId: MOCK_TENANT_ID,
+    permissionCount: 7,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+  },
+  {
+    id: 'role-tenant-employee',
+    name: 'Empleado',
+    description: 'Autoservicio del empleado.',
+    type: 'system',
+    scope: 'tenant',
+    tenantId: MOCK_TENANT_ID,
+    permissionCount: 1,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+  },
+  {
+    id: 'role-tenant-supervisor',
+    name: 'Supervisor de sede',
+    description: 'Consulta empleados y roles de su sede.',
+    type: 'custom',
+    scope: 'tenant',
+    tenantId: MOCK_TENANT_ID,
+    permissionCount: 2,
+    createdAt: CREATED,
+    updatedAt: UPDATED,
+  },
+  {
+    id: 'role-tenant-payroll',
+    name: 'Nómina',
+    type: 'custom',
+    scope: 'tenant',
+    tenantId: MOCK_TENANT_ID,
+    permissionCount: 0,
+    createdAt: UPDATED,
+    updatedAt: UPDATED,
+  },
+  {
+    id: 'role-other-tenant-auditor',
+    name: 'Auditor externo',
+    description: 'Rol de otro tenant: el aislamiento impide verlo.',
+    type: 'custom',
+    scope: 'tenant',
+    tenantId: MOCK_OTHER_TENANT_ID,
+    permissionCount: 1,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+  },
+];
+
+export const MOCK_ROLES: readonly Role[] = [...MOCK_PLATFORM_ROLES, ...MOCK_TENANT_ROLES];
+
+/**
+ * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
+ * backend real los resuelve por usuario + tenant + empresa (regla 7).
+ * - `tenant_admin` → leer roles y catálogo de su tenant.
+ * - `superadmin` → leer roles de plataforma (en contexto `platform`), nunca datos de tenants.
+ * - `employee` → ninguno de este módulo.
+ */
+export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly PermissionKey[]>> = {
+  tenant_admin: ['roles:read', 'permissions:read'],
+  superadmin: ['roles:read', 'permissions:read'],
+  employee: [],
+};
+
+/** Rol §11 que corresponde a cada rol de sesión mock (para `AuthorizationContext.roles`). */
+export const MOCK_SESSION_ROLE_IDS: Readonly<Record<MockRole, string>> = {
+  superadmin: 'role-platform-superadmin',
+  tenant_admin: 'role-tenant-admin',
+  employee: 'role-tenant-employee',
+};
+
+const RBAC_ERROR_MESSAGES: Readonly<Record<RbacErrorCode, string>> = {
+  RBAC_SYSTEM_ROLE_IMMUTABLE: 'Los roles de sistema no se pueden modificar.',
+  RBAC_PRIVILEGE_ESCALATION: 'No puedes otorgar permisos o roles que no posees.',
+  RBAC_SCOPE_MISMATCH: 'El rol no corresponde al ámbito de la membresía.',
+  RBAC_UNKNOWN_PERMISSION: 'Hay permisos que no existen en el catálogo.',
+  RBAC_LAST_ADMIN: 'No se puede quitar el último administrador activo.',
+  RBAC_ROLE_IN_USE: 'El rol tiene asignaciones activas.',
+};
+
+const BASE_ERROR_MESSAGES: Readonly<Partial<Record<string, string>>> = {
+  UNAUTHENTICATED: 'Tu sesión no es válida. Inicia sesión de nuevo.',
+  FORBIDDEN: 'No tienes permiso para realizar esta acción.',
+  VALIDATION_FAILED: 'La solicitud contiene campos inválidos.',
+  NOT_FOUND: 'No encontramos lo que buscas.',
+  SERVICE_UNAVAILABLE: 'El servicio no está disponible. Intenta de nuevo en unos momentos.',
+  INTERNAL_ERROR: 'Ocurrió un error inesperado. Intenta de nuevo en unos momentos.',
+};
+
+/** Mensaje seguro (mock) para un código; nunca trazas ni datos internos. */
+export function mockErrorMessage(code: ApiErrorCode): string {
+  return (
+    (RBAC_ERROR_MESSAGES as Readonly<Record<string, string>>)[code] ??
+    BASE_ERROR_MESSAGES[code] ??
+    BASE_ERROR_MESSAGES.INTERNAL_ERROR!
+  );
+}
+
+/** Envelope §5 mock para cada código del módulo (§11.3), útil en pruebas de mutaciones posteriores. */
+export function buildRbacErrorEnvelope(code: RbacErrorCode, requestId: string): ApiErrorEnvelope & { status: number } {
+  return {
+    status: RBAC_ERROR_STATUS[code],
+    error: { code, message: mockErrorMessage(code), details: [], requestId },
+  };
+}

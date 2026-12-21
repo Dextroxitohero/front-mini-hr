@@ -1,0 +1,106 @@
+/**
+ * Tipos de 05-rbac escritos a mano desde `contracts/API.md` §11 (estado **`propuesto`**).
+ * Si §11 cambia antes de aprobarse, estos tipos se actualizan junto con los mocks. Cuando exista el
+ * OpenAPI generado (D-API-5) se sustituirán por los generados manteniendo los mismos nombres.
+ */
+import type { IsoInstant, OpaqueId, PaginationParams } from '@/shared/api';
+
+/** Ámbito de un permiso del catálogo (§11.1). */
+export type PermissionScope = 'platform' | 'tenant' | 'company' | 'self';
+
+/** Ámbito de un rol: los de plataforma y los de tenant son conjuntos separados (spec regla 2). */
+export type RoleScope = 'platform' | 'tenant';
+
+/** `system`: protegido, no editable ni eliminable (regla 4). `custom`: definido por el tenant. */
+export type RoleType = 'system' | 'custom';
+
+/** Contexto activo en `AuthorizationContext.scope`. */
+export type AuthorizationScope = 'platform' | 'tenant' | 'self';
+
+/** Clave `recurso:acción` (p. ej. `roles:read`). El catálogo real lo publica el backend. */
+export type PermissionKey = string;
+
+export interface Permission {
+  key: PermissionKey;
+  resource: string;
+  action: string;
+  scope: PermissionScope;
+  description: string;
+}
+
+export interface Role {
+  id: OpaqueId;
+  name: string;
+  description?: string;
+  type: RoleType;
+  scope: RoleScope;
+  /** `null` en roles de plataforma. */
+  tenantId: OpaqueId | null;
+  /** Solo en `GET /roles/{roleId}`; ausente en la lista. */
+  permissionKeys?: PermissionKey[];
+  permissionCount: number;
+  createdAt: IsoInstant;
+  updatedAt: IsoInstant;
+}
+
+export interface RoleAssignment {
+  membershipId: OpaqueId;
+  roleId: OpaqueId;
+  assignedAt: IsoInstant;
+  assignedBy: OpaqueId;
+}
+
+export interface AuthorizationContextRole {
+  id: OpaqueId;
+  name: string;
+  type: RoleType;
+}
+
+/** Respuesta de `GET /api/v1/permissions/effective`. Solo UX: el backend vuelve a autorizar. */
+export interface AuthorizationContext {
+  userId: OpaqueId;
+  scope: AuthorizationScope;
+  tenantId: OpaqueId | null;
+  companyIds: OpaqueId[];
+  roles: AuthorizationContextRole[];
+  permissions: PermissionKey[];
+}
+
+export interface PermissionCatalog {
+  items: Permission[];
+}
+
+/** Campos de orden permitidos en `GET /roles` (§11.2). */
+export type RoleSortField = 'name' | 'createdAt';
+
+export interface RoleListParams extends PaginationParams<RoleSortField> {
+  type?: RoleType;
+}
+
+/** Permisos usados por esta pantalla (§11.2). */
+export const RBAC_PERMISSIONS = {
+  rolesRead: 'roles:read',
+  permissionsRead: 'permissions:read',
+} as const satisfies Record<string, PermissionKey>;
+
+/** Códigos de error del módulo (§11.3). */
+export const RBAC_ERROR_CODES = [
+  'RBAC_SYSTEM_ROLE_IMMUTABLE',
+  'RBAC_PRIVILEGE_ESCALATION',
+  'RBAC_SCOPE_MISMATCH',
+  'RBAC_UNKNOWN_PERMISSION',
+  'RBAC_LAST_ADMIN',
+  'RBAC_ROLE_IN_USE',
+] as const;
+
+export type RbacErrorCode = (typeof RBAC_ERROR_CODES)[number];
+
+/** Estado HTTP de cada código del módulo (§11.3). */
+export const RBAC_ERROR_STATUS: Readonly<Record<RbacErrorCode, number>> = {
+  RBAC_SYSTEM_ROLE_IMMUTABLE: 422,
+  RBAC_PRIVILEGE_ESCALATION: 422,
+  RBAC_SCOPE_MISMATCH: 422,
+  RBAC_UNKNOWN_PERMISSION: 422,
+  RBAC_LAST_ADMIN: 409,
+  RBAC_ROLE_IN_USE: 409,
+};
