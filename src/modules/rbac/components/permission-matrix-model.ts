@@ -1,3 +1,4 @@
+import type { ErrorDetail } from '@/shared/api';
 import type { Permission, PermissionKey } from '../api/types';
 
 export interface PermissionMatrixRow {
@@ -38,18 +39,20 @@ export function buildPermissionMatrix(catalog: readonly Permission[]): Permissio
 
 /**
  * Conjunto completo resultante de aplicar los cambios del usuario sobre los permisos actuales del rol.
- * Los cambios sobre permisos que el actor no posee se ignoran (regla 6), y todo lo que no se tocó se
- * conserva, incluidas las claves que el actor no posee o que no están en el catálogo: el `PUT` es
- * reemplazo total y omitirlas las revocaría en silencio.
+ * Los cambios sobre permisos que el actor no posee se ignoran (regla 6), salvo **quitar** una clave de
+ * `unknownKeys` (fuera del catálogo): quitarla no es escalamiento (§11.4). Todo lo que no se tocó se conserva:
+ * el `PUT` es reemplazo total y omitirlo lo revocaría en silencio.
  */
 export function applyPermissionChanges(
   current: readonly PermissionKey[],
   changes: ReadonlyMap<PermissionKey, boolean>,
   actorPermissions: readonly PermissionKey[],
+  unknownKeys: readonly PermissionKey[] = [],
 ): PermissionKey[] {
   const result = new Set(current);
   for (const [key, granted] of changes) {
-    if (!actorPermissions.includes(key)) {
+    const allowed = actorPermissions.includes(key) || (!granted && unknownKeys.includes(key));
+    if (!allowed) {
       continue;
     }
     if (granted) {
@@ -59,6 +62,15 @@ export function applyPermissionChanges(
     }
   }
   return [...result];
+}
+
+/**
+ * Claves enviadas que el servidor señala en `details` de `RBAC_UNKNOWN_PERMISSION`. §11.3 no fija en qué campo
+ * del detalle va la clave, así que se busca en sus valores; solo cuentan las enviadas, nunca texto del servidor.
+ */
+export function findRejectedKeys(details: readonly ErrorDetail[], sent: readonly PermissionKey[]): PermissionKey[] {
+  const values = new Set<unknown>(details.flatMap((detail) => Object.values(detail)));
+  return sent.filter((key) => values.has(key));
 }
 
 /** Igualdad de conjuntos (el orden de las claves no importa). */

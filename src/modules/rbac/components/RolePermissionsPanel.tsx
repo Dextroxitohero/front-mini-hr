@@ -8,8 +8,9 @@ import type { Permission, PermissionKey } from '../api/types';
 import { usePermissionCatalog } from '../hooks/usePermissionCatalog';
 import { SYSTEM_ROLE_IMMUTABLE_MESSAGE, isRoleMutable, useSetRolePermissions } from '../hooks/useRoleMutations';
 import { useRolePermissions, type RoleWithPermissions } from '../hooks/useRolePermissions';
+import { OutsideCatalogPermissions } from './OutsideCatalogPermissions';
 import { PermissionMatrix } from './PermissionMatrix';
-import { applyPermissionChanges, hasSamePermissions } from './permission-matrix-model';
+import { applyPermissionChanges, findRejectedKeys, hasSamePermissions } from './permission-matrix-model';
 
 export interface RolePermissionsPanelProps {
   roleId: string;
@@ -21,6 +22,10 @@ export interface RolePermissionsPanelProps {
   actorPermissions: readonly PermissionKey[];
   onClose: () => void;
 }
+
+const EMPTY_CATALOG = (
+  <EmptyState title="No hay permisos en el catálogo" description="No hay permisos asignables en este ámbito." />
+);
 
 /**
  * Permisos de un rol (FE-05-003): lee el catálogo y el detalle del rol y muestra la matriz recurso × acción.
@@ -41,8 +46,8 @@ export function RolePermissionsPanel({ roleId, roleName, canEdit, actorPermissio
   let content;
   let editing = false;
   if (role.data && catalog.data) {
-    if (catalog.data.items.length === 0) {
-      content = <EmptyState title="No hay permisos en el catálogo" description="No hay permisos asignables en este ámbito." />;
+    if (catalog.data.items.length === 0 && role.data.permissionKeys.length === 0) {
+      content = EMPTY_CATALOG;
     } else {
       editing = canEdit && isRoleMutable(role.data);
       content = (
@@ -109,6 +114,9 @@ function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onCl
   // administrador lo editó), se aplican sobre los permisos vigentes en lugar de sobrescribirlos.
   const [changes, setChanges] = useState<ReadonlyMap<PermissionKey, boolean>>(() => new Map());
   const [saveError, setSaveError] = useState<ApiError | null>(null);
+  // Claves que el servidor rechazó por desconocidas: cuentan como fuera del catálogo aunque el nuestro las tenga.
+  const [rejectedKeys, setRejectedKeys] = useState<ReadonlySet<PermissionKey>>(() => new Set());
+  const blockedReasonId = useId();
   const setRolePermissions = useSetRolePermissions();
   const submitting = useRef(false);
   const mounted = useRef(true);
@@ -122,11 +130,20 @@ function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onCl
     };
   }, []);
 
-  const selected = editable ? applyPermissionChanges(role.permissionKeys, changes, actorPermissions) : role.permissionKeys;
+  const unknownKeys = [...new Set([...role.permissionKeys, ...changes.keys()])].filter(
+    (key) => rejectedKeys.has(key) || !catalog.some((permission) => permission.key === key),
+  );
+  const selected = editable
+    ? applyPermissionChanges(role.permissionKeys, changes, actorPermissions, unknownKeys)
+    : role.permissionKeys;
   const isDirty = !hasSamePermissions(selected, role.permissionKeys);
-  const outsideCatalog = role.permissionKeys.filter((key) => !catalog.some((permission) => permission.key === key));
+  const outsideCatalog = unknownKeys.filter((key) => selected.includes(key));
+  const removedKeys = unknownKeys.filter((key) => changes.get(key) === false && !selected.includes(key));
+  // §11.4: el servidor valida el conjunto completo; con una clave desconocida el `PUT` siempre fallaría.
+  const isBlocked = outsideCatalog.length > 0;
+  const toggle = (key: PermissionKey, granted: boolean) => setChanges((previous) => new Map(previous).set(key, granted));
 
-  const matrix = (
+  const matrix = catalog.length === 0 ? EMPTY_CATALOG : (
     <PermissionMatrix
       caption={`Permisos del rol «${role.name}» por recurso y acción`}
       catalog={catalog}
@@ -134,15 +151,9 @@ function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onCl
       actorPermissions={actorPermissions}
       readOnly={!editable}
       disabled={isSaving}
-      onToggle={(key, granted) => setChanges((previous) => new Map(previous).set(key, granted))}
+      onToggle={toggle}
     />
   );
-  const outsideCatalogNotice =
-    outsideCatalog.length > 0 ? (
-      <p className="text-sm text-muted-foreground">
-        {`El rol tiene permisos que no están en el catálogo${editable ? ' y se conservan al guardar' : ''}: ${outsideCatalog.join(', ')}.`}
-      </p>
-    ) : null;
 
   if (!editable) {
     return (
@@ -151,14 +162,14 @@ function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onCl
           {`Solo lectura. ${isRoleMutable(role) ? 'No tienes permiso para editar los permisos de este rol.' : SYSTEM_ROLE_IMMUTABLE_MESSAGE}`}
         </p>
         {matrix}
-        {outsideCatalogNotice}
+        <OutsideCatalogPermissions keys={outsideCatalog} />
       </>
     );
   }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting.current || !isDirty) {
+    if (submitting.current || !isDirty || isBlocked) {
       return;
     }
     submitting.current = true;
@@ -171,7 +182,12 @@ function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onCl
       }
     } catch (raw) {
       if (mounted.current) {
-        setSaveError(toApiError(raw));
+        const error = toApiError(raw);
+        setSaveError(error);
+        if (error.code === 'RBAC_UNKNOWN_PERMISSION') {
+          const rejected = findRejectedKeys(error.details, selected);
+          setRejectedKeys((previous) => new Set([...previous, ...rejected]));
+        }
       }
     } finally {
       submitting.current = false;
@@ -189,12 +205,27 @@ function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onCl
         <ErrorState title="No se pudieron guardar los permisos" description={saveError.message} requestId={saveError.requestId} />
       ) : null}
       {matrix}
-      {outsideCatalogNotice}
+      <OutsideCatalogPermissions
+        keys={outsideCatalog}
+        removedKeys={removedKeys}
+        rejectedKeys={rejectedKeys}
+        disabled={isSaving}
+        onRemove={(key) => toggle(key, false)}
+      />
+      {isBlocked ? (
+        <p id={blockedReasonId} className="text-sm text-muted-foreground">
+          Para guardar, quita antes los permisos fuera del catálogo.
+        </p>
+      ) : null}
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
           Cancelar
         </Button>
-        <Button type="submit" disabled={isSaving || !isDirty}>
+        <Button
+          type="submit"
+          disabled={isSaving || !isDirty || isBlocked}
+          aria-describedby={isBlocked ? blockedReasonId : undefined}
+        >
           {isSaving ? 'Guardando…' : 'Guardar permisos'}
         </Button>
       </div>

@@ -38,7 +38,10 @@ const BASE_COLUMNS: readonly DataTableColumn<Role>[] = [
   },
 ];
 
-function permissionsColumn(canEdit: boolean, onViewPermissions: (role: Role) => void): DataTableColumn<Role> {
+/** `trigger` es el botón pulsado, para devolverle el foco al cerrar el panel. */
+type ViewPermissionsHandler = (role: Role, trigger: HTMLButtonElement) => void;
+
+function permissionsColumn(canEdit: boolean, onViewPermissions: ViewPermissionsHandler): DataTableColumn<Role> {
   return {
     id: 'permissions',
     header: 'Permisos',
@@ -50,7 +53,7 @@ function permissionsColumn(canEdit: boolean, onViewPermissions: (role: Role) => 
           variant="ghost"
           size="sm"
           aria-label={`${verb} permisos del rol ${role.name}`}
-          onClick={() => onViewPermissions(role)}
+          onClick={(event) => onViewPermissions(role, event.currentTarget)}
         >
           <KeyRound aria-hidden="true" />
           <span aria-hidden="true">{verb} permisos</span>
@@ -71,7 +74,7 @@ export interface RolesTableProps {
   /** Destino de "Editar" (abre el formulario de FE-05-002). Nunca se invoca con un rol `system`. */
   onEditRole?: (role: Role) => void;
   /** Abre la matriz de permisos (FE-05-003) de cualquier rol visible; en los `system` es de solo lectura. */
-  onViewPermissions?: (role: Role) => void;
+  onViewPermissions?: ViewPermissionsHandler;
 }
 
 interface DeleteFailure {

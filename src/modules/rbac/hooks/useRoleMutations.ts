@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, generateRequestId } from '@/shared/api';
 import { toApiError } from '@/shared/api/query';
-import { effectivePermissionsKey, roleKeys } from '../api/query-keys';
+import { effectivePermissionsKey, permissionKeys as permissionCatalogKeys, roleKeys } from '../api/query-keys';
 import type { PermissionKey, Role, RoleCreateInput, RoleUpdateInput } from '../api/types';
 import { useRbacApi } from '../context/rbac-api-context';
 
@@ -88,7 +88,7 @@ export interface SetRolePermissionsVariables {
  * `PUT /roles/{roleId}/permissions` (`roles:update`), usado por la matriz de FE-05-003. Sin actualización
  * optimista ni toast global (la matriz muestra el error con folio). Éxito → invalida lista, detalle y permisos
  * efectivos (el actor puede tener ese rol). `RBAC_PRIVILEGE_ESCALATION` → refresca los permisos efectivos:
- * los que mostraba la UI estaban desactualizados.
+ * los que mostraba la UI estaban desactualizados. `RBAC_UNKNOWN_PERMISSION` → refresca el catálogo, por lo mismo.
  */
 export function useSetRolePermissions() {
   const api = useRbacApi();
@@ -108,8 +108,11 @@ export function useSetRolePermissions() {
       ]);
     },
     onError: (error) => {
-      if (toApiError(error).code === 'RBAC_PRIVILEGE_ESCALATION') {
+      const { code } = toApiError(error);
+      if (code === 'RBAC_PRIVILEGE_ESCALATION') {
         void queryClient.invalidateQueries({ queryKey: effectivePermissionsKey });
+      } else if (code === 'RBAC_UNKNOWN_PERMISSION') {
+        void queryClient.invalidateQueries({ queryKey: permissionCatalogKeys.lists() });
       }
     },
   });

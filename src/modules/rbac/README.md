@@ -42,9 +42,15 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
 - **Sin escalamiento** (regla 6): los permisos que el actor no posee salen deshabilitados con motivo accesible; no se
   pueden otorgar ni quitar desde la UI. El backend sigue validando: `RBAC_PRIVILEGE_ESCALATION` → `ErrorState` con
   folio, sin cambiar la caché, y se refrescan los permisos efectivos.
-- **`PUT` = reemplazo total**: se envía el conjunto completo. Lo que el rol ya tenía y el actor no posee (o no está en
-  el catálogo) se conserva en el envío para no revocarlo en silencio. Sin cambios, «Guardar» está deshabilitado y no
+- **`PUT` = reemplazo total**: se envía el conjunto completo. Lo que el rol ya tenía y el actor no posee se conserva en
+  el envío para no revocarlo en silencio. Sin cambios, «Guardar» está deshabilitado y no
   hay petición. El mock interpreta «otorgar» como **añadir**: conservar una clave que el rol ya tenía no es escalamiento.
+- **Claves fuera del catálogo** (FE-05-003-FIX, §11.4): el servidor valida el conjunto completo, así que
+  `OutsideCatalogPermissions` las lista con «Quitar» (también las que el actor no posee: quitar no es escalamiento) y
+  «Guardar» queda deshabilitado, con motivo, mientras quede alguna. Nunca se quitan en silencio. Ante
+  `RBAC_UNKNOWN_PERMISSION` se refresca el catálogo y las claves enviadas que aparecen en `details` quedan marcadas.
+- **Foco**: al abrir va al título del panel; al guardar, cancelar o cerrar vuelve al botón de la fila, o al `h1` de la
+  página si ese botón ya no existe.
 - Solo se guardan en estado los cambios del usuario (no una copia del conjunto): si el detalle se refresca, se aplican
   sobre los permisos vigentes. El contrato no define concurrencia optimista: entre lectura y `PUT` gana el último.
 - Éxito → invalida lista, detalle y permisos efectivos. El panel se descarta si cambia la identidad de sesión.

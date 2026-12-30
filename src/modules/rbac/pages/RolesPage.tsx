@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { toApiError } from '@/shared/api/query';
 import { useSession, type Session } from '@/shared/auth';
@@ -47,6 +47,16 @@ export function RolesPage() {
   const open = (next: FormTarget) => setOpenForm({ identity, target: next });
   const close = () => setOpenForm(null);
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const permissionsTrigger = useRef<HTMLButtonElement | null>(null);
+  const previousPanel = useRef<FormTarget['mode'] | null>(null);
+
+  const openPermissions = (role: Role, trigger: HTMLButtonElement) => {
+    permissionsTrigger.current = trigger;
+    open({ mode: 'permissions', role });
+  };
+
+  let form = null;
   let content;
   let headerAction = null;
   if (effective.isPending) {
@@ -70,7 +80,7 @@ export function RolesPage() {
     // La matriz necesita el catálogo (`GET /permissions`): sin su permiso de lectura no se ofrece.
     const canViewPermissions = has(permissionsReadPermission(scope));
     // Sin el permiso correspondiente el formulario no está disponible (criterio 3).
-    const form =
+    form =
       target?.mode === 'create' && canCreate ? (
         <RoleForm key="create" onCancel={close} onSaved={close} />
       ) : target?.mode === 'edit' && canEdit && isRoleMutable(target.role) ? (
@@ -100,17 +110,31 @@ export function RolesPage() {
           canEdit={canEdit}
           canDelete={has(rolesDeletePermission(scope))}
           onEditRole={(role) => open({ mode: 'edit', role })}
-          onViewPermissions={canViewPermissions ? (role) => open({ mode: 'permissions', role }) : undefined}
+          onViewPermissions={canViewPermissions ? openPermissions : undefined}
         />
       </>
     );
   }
 
+  const visiblePanel = form && target ? target.mode : null;
+  useEffect(() => {
+    const closedPermissions = previousPanel.current === 'permissions' && visiblePanel === null;
+    previousPanel.current = visiblePanel;
+    // Al desaparecer el panel (guardar, cancelar, cerrar o perder el permiso) el foco cae en `<body>`: vuelve al
+    // botón que lo abrió o, si ya no existe, al título. Si el usuario ya está en otro control, no se le quita.
+    if (closedPermissions && (document.activeElement === null || document.activeElement === document.body)) {
+      const trigger = permissionsTrigger.current;
+      (trigger?.isConnected ? trigger : headingRef.current)?.focus();
+    }
+  }, [visiblePanel]);
+
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Roles</h1>
+          <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight outline-none">
+            Roles
+          </h1>
           <p className="text-sm text-muted-foreground">Roles de sistema (protegidos) y roles personalizados de tu ámbito.</p>
         </div>
         {headerAction}
