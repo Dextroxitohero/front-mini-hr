@@ -1,14 +1,15 @@
-import { keepPreviousData, onlineManager } from '@tanstack/react-query';
+import { focusManager, keepPreviousData, onlineManager, type QueryClient } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
-import { Link, MemoryRouter } from 'react-router';
+import { Link, MemoryRouter, NavLink } from 'react-router';
 import { createQueryWrapper, createTestQueryClient } from '@/shared/api/query/testing';
 import { Button } from '@/shared/ui/components/button';
 import {
   Can,
   EffectivePermissionsSourceContext,
   hasPermission,
+  useEffectivePermissionsState,
   usePermission,
   usePermissionScope,
   type EffectivePermissions,
@@ -363,6 +364,246 @@ describe('sin conexión (FE-05-005-FIX2)', () => {
   });
 });
 
+describe('tabla de estados de permissions.ts (FE-05-005-FIX3)', () => {
+  const GRANTED = tenant('roles:read');
+
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    focusManager.setFocused(undefined);
+  });
+
+  function table() {
+    const requests: { resolve: (value: unknown) => void; reject: (reason: Error) => void }[] = [];
+    const queryFn = jest.fn(
+      () => new Promise<GrantedPermissions>((resolve, reject) => requests.push({ resolve: resolve as (value: unknown) => void, reject })),
+    );
+    const { wrapper, queryClient } = setup(queryFn);
+    const mount = (options: { wrapper: typeof wrapper } = { wrapper }) =>
+      renderHook(() => ({ can: usePermission('roles:read'), status: useEffectivePermissionsState().status }), options).result;
+    return {
+      queryClient,
+      queryFn,
+      mount,
+      mountConfirmed: () => {
+        queryClient.setQueryData(KEY, GRANTED);
+        const result = mount();
+        expect(result.current).toEqual({ can: true, status: 'success' });
+        return result;
+      },
+      invalidate: () => act(async () => void queryClient.invalidateQueries({ queryKey: KEY })),
+      refetch: () => act(async () => void queryClient.refetchQueries({ queryKey: KEY })),
+      settle: (index: number, value: unknown) => act(async () => requests[index]!.resolve(value)),
+      fail: (index: number) => act(async () => requests[index]!.reject(new Error('sin red'))),
+    };
+  }
+  type Table = ReturnType<typeof table>;
+  type Result = ReturnType<Table['mount']>;
+  const fetchStatus = (queryClient: QueryClient) => queryClient.getQueryState(KEY)?.fetchStatus;
+  const offline = () => act(async () => onlineManager.setOnline(false));
+  const online = () => act(async () => onlineManager.setOnline(true));
+
+  it.each<[string, 'conceder' | 'denegar', EffectivePermissions['status'], (t: Table) => Result | Promise<Result>]>([
+    ['1: sin fuente', 'denegar', 'pending', (t) => t.mount({ wrapper: setup(null).wrapper })],
+    ['2: sin datos, en vuelo', 'denegar', 'pending', (t) => t.mount()],
+    [
+      '2: sin datos, en pausa',
+      'denegar',
+      'pending',
+      async (t) => {
+        await offline();
+        const result = t.mount();
+        expect(fetchStatus(t.queryClient)).toBe('paused');
+        return result;
+      },
+    ],
+    [
+      '3: error sin respuesta anterior',
+      'denegar',
+      'error',
+      async (t) => {
+        const result = t.mount();
+        await t.fail(0);
+        await waitFor(() => expect(result.current.status).toBe('error'));
+        return result;
+      },
+    ],
+    [
+      '3: error con respuesta anterior, mientras se reintenta',
+      'denegar',
+      'error',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await t.refetch();
+        await t.fail(0);
+        await waitFor(() => expect(result.current.status).toBe('error'));
+        await t.refetch();
+        expect(fetchStatus(t.queryClient)).toBe('fetching');
+        return result;
+      },
+    ],
+    [
+      '4: placeholder',
+      'denegar',
+      'pending',
+      (t) => {
+        t.queryClient.setDefaultOptions({
+          queries: { ...t.queryClient.getDefaultOptions().queries, placeholderData: GRANTED as never },
+        });
+        return t.mount();
+      },
+    ],
+    [
+      '5: invalidada y después en pausa',
+      'denegar',
+      'pending',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await offline();
+        await t.invalidate();
+        await waitFor(() => expect(result.current.can).toBe(false));
+        expect(fetchStatus(t.queryClient)).toBe('paused');
+        return result;
+      },
+    ],
+    [
+      '5: en pausa y después invalidada',
+      'denegar',
+      'pending',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await offline();
+        await t.refetch();
+        expect(fetchStatus(t.queryClient)).toBe('paused');
+        expect(result.current.can).toBe(true);
+        await t.invalidate();
+        await waitFor(() => expect(result.current.can).toBe(false));
+        return result;
+      },
+    ],
+    [
+      '5: reanudada, con la petición en vuelo',
+      'denegar',
+      'pending',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await offline();
+        await t.invalidate();
+        await waitFor(() => expect(result.current.can).toBe(false));
+        await online();
+        await waitFor(() => expect(t.queryFn).toHaveBeenCalledTimes(1));
+        return result;
+      },
+    ],
+    [
+      '6: invalidada sin observadores',
+      'denegar',
+      'pending',
+      async (t) => {
+        t.queryClient.setQueryData(KEY, GRANTED);
+        await t.invalidate();
+        const result = t.mount();
+        await act(async () => undefined);
+        expect(t.queryFn).toHaveBeenCalledTimes(1);
+        return result;
+      },
+    ],
+    [
+      '7: mal formada',
+      'denegar',
+      'error',
+      async (t) => {
+        const result = t.mount();
+        await t.settle(0, { permissions: ['roles:read'] });
+        await waitFor(() => expect(result.current.status).toBe('error'));
+        return result;
+      },
+    ],
+    [
+      '8 (conservar): invalidada y montada, recargando',
+      'conceder',
+      'success',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await t.invalidate();
+        expect(fetchStatus(t.queryClient)).toBe('fetching');
+        return result;
+      },
+    ],
+    [
+      '9 (conservar): en pausa sin invalidación',
+      'conceder',
+      'success',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await offline();
+        await t.refetch();
+        expect(fetchStatus(t.queryClient)).toBe('paused');
+        return result;
+      },
+    ],
+    [
+      '9 (conservar): reanudada, con la petición en vuelo',
+      'conceder',
+      'success',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await offline();
+        await t.refetch();
+        await online();
+        await waitFor(() => expect(fetchStatus(t.queryClient)).toBe('fetching'));
+        expect(t.queryFn).toHaveBeenCalledTimes(1);
+        return result;
+      },
+    ],
+    ['10: confirmada', 'conceder', 'success', (t) => t.mountConfirmed()],
+    [
+      '10: recargando sin invalidación',
+      'conceder',
+      'success',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await t.refetch();
+        expect(fetchStatus(t.queryClient)).toBe('fetching');
+        return result;
+      },
+    ],
+  ])('fila %s → %s', async (_row, outcome, status, arrange) => {
+    const result = await arrange(table());
+    // Deja llegar cualquier notificación pendiente antes de afirmar.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    expect(result.current).toEqual({ can: outcome === 'conceder', status });
+  });
+
+  it.each([
+    ['5', true],
+    ['9', false],
+  ])('fila %s: al reanudar, la respuesta que retira el permiso manda', async (_row, invalidated) => {
+    const t = table();
+    const result = t.mountConfirmed();
+    await offline();
+    await (invalidated ? t.invalidate() : t.refetch());
+    await online();
+    await waitFor(() => expect(t.queryFn).toHaveBeenCalledTimes(1));
+    await t.settle(0, tenant());
+    await waitFor(() => expect(result.current).toEqual({ can: false, status: 'success' }));
+  });
+
+  it('pestaña oculta entre reintentos: conserva sin invalidación y deniega si se invalidó', async () => {
+    for (const invalidated of [false, true]) {
+      const t = table();
+      t.queryClient.setDefaultOptions({ queries: { ...t.queryClient.getDefaultOptions().queries, retry: 1, retryDelay: 0 } });
+      const result = t.mountConfirmed();
+      focusManager.setFocused(false);
+      await (invalidated ? t.invalidate() : t.refetch());
+      await t.fail(0);
+      await waitFor(() => expect(fetchStatus(t.queryClient)).toBe('paused'));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+      expect(result.current.can).toBe(!invalidated);
+      act(() => focusManager.setFocused(undefined));
+    }
+  });
+});
+
 describe('<Can>', () => {
   const REASON = 'No tienes permiso para eliminar roles.';
 
@@ -531,6 +772,108 @@ describe('<Can>', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: 'Editar' })).toHaveAttribute('href'));
     await user.tab({ shift: true });
     expect(screen.getByRole('link', { name: 'Editar' })).toHaveFocus();
+  });
+
+  it.each<[string, 'link' | 'button', ReactElement<{ disabled?: boolean }>]>([
+    [
+      'NavLink suelto',
+      'link',
+      <NavLink
+        to="/"
+        className={({ isActive }) => (isActive ? 'activo' : 'inactivo')}
+        style={({ isActive }) => ({ color: isActive ? 'red' : 'blue' })}
+      >
+        {({ isActive }) => <b>{isActive ? 'Actual' : 'Editar'}</b>}
+      </NavLink>,
+    ],
+    [
+      'NavLink con asChild',
+      'button',
+      <Button asChild>
+        <NavLink to="/" className={() => 'inactivo'} style={() => ({ color: 'blue' })}>
+          {() => 'Editar'}
+        </NavLink>
+      </Button>,
+    ],
+    [
+      'NavLink dentro de un control',
+      'button',
+      <Button>
+        <NavLink to="/" className={() => 'inactivo'} style={() => ({ color: 'blue' })}>
+          {() => 'Editar'}
+        </NavLink>
+      </Button>,
+    ],
+  ])('FIX3 L-2: %s con funciones se deshabilita con nombre, sin romper ni volcar código', async (_label, role, control) => {
+    const { wrapper } = setup(() => Promise.resolve(tenant()));
+    const { container } = render(
+      <MemoryRouter>
+        <Can permission="roles:update" whenDenied="disable" reason="Sin permiso.">
+          {control}
+        </Can>
+      </MemoryRouter>,
+      { wrapper },
+    );
+    expect(await screen.findByText('Sin permiso.')).toBeInTheDocument();
+    const denied = screen.getByRole(role, { name: 'Editar' });
+    expect(container.querySelector('.inactivo')).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/=>|function|isActive|activo activo/);
+    expect(container.querySelector('[href]')).toBeNull();
+    if (role === 'link') {
+      expect(denied).toHaveStyle({ color: 'rgb(0, 0, 255)' });
+    }
+  });
+
+  it('FIX3 L-3: los enlaces dentro de un control que no es enlace ni usa asChild no son operables', async () => {
+    const errors = jest.spyOn(console, 'error');
+    const onClick = jest.fn();
+    const user = userEvent.setup();
+    const { wrapper, queryClient } = setup(() => Promise.resolve(tenant()));
+    const { container } = render(
+      <>
+        <Can permission="roles:update" whenDenied="disable" reason="Sin permiso.">
+          <span>
+            <a href="#uno" onClick={onClick}>
+              Uno
+            </a>
+            <input aria-label="Nota" defaultValue="" />
+          </span>
+        </Can>
+        <Can permission="roles:update" whenDenied="disable" reason="Sin permiso.">
+          <Button>
+            <svg aria-hidden="true" />
+            <a href="#dos" onClick={onClick}>
+              Dos
+            </a>
+          </Button>
+        </Can>
+        <Can permission="roles:update" whenDenied="disable" reason="Sin permiso.">
+          <Button asChild>
+            <a href="#tres" aria-label="Tres" onClick={onClick} />
+          </Button>
+        </Can>
+        <button>Siguiente</button>
+      </>,
+      { wrapper },
+    );
+    expect(await screen.findAllByText('Sin permiso.')).toHaveLength(3);
+    expect(container.querySelector('a, [href]')).toBeNull();
+    expect(screen.getByText('Uno')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dos' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Tres' })).toBeDisabled();
+    const note = screen.getByRole('textbox', { name: 'Nota' });
+    await user.type(note, 'hola');
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toHaveFocus();
+    await user.click(screen.getByText('Uno'));
+    expect(onClick).not.toHaveBeenCalled();
+
+    act(() => void queryClient.setQueryData(KEY, tenant('roles:update')));
+    await waitFor(() => expect(container.querySelectorAll('a[href]')).toHaveLength(3));
+    // Lo que no es un enlace no se vuelve a montar.
+    expect(screen.getByRole('textbox', { name: 'Nota' })).toBe(note);
+    expect(note).toHaveValue('hola');
+    expect(errors.mock.calls.filter(([message]) => String(message).includes('key'))).toEqual([]);
   });
 
   it.each([

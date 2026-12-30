@@ -1,4 +1,4 @@
-import { onlineManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
@@ -94,7 +94,10 @@ function expectLoading() {
   expect(screen.queryByText(NO_PERMISSION)).not.toBeInTheDocument();
 }
 
-afterEach(() => onlineManager.setOnline(true));
+afterEach(() => {
+  onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
+});
 
 describe.each(SCREENS)('$name: estados de los permisos efectivos (FE-05-005-FIX2)', ({ ui, denied, expectContent, expectNoAccess }) => {
   it('primera carga: «Cargando permisos…» sin acceso', async () => {
@@ -180,6 +183,136 @@ describe.each(SCREENS)('$name: estados de los permisos efectivos (FE-05-005-FIX2
     expectLoading();
     await ctx.resolve(1, GRANTED);
     expect(await expectContent()).toBeInTheDocument();
+  });
+});
+
+describe.each(SCREENS)('$name: «Reintentar» (FE-05-005-FIX3 L-4)', ({ name, ui, expectContent, expectNoAccess }) => {
+  const focusTarget = () =>
+    name === 'RolesPage' ? screen.getByRole('heading', { name: 'Roles' }) : screen.getByRole('group', { name: 'Roles de Nora Gil' });
+  const fails = (ctx: Setup, index: number) =>
+    ctx.reject(index, createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: `req-${index}` }));
+
+  it.each<[string, boolean, (ctx: Setup) => Promise<void>]>([
+    ['sin respuesta anterior', false, (ctx) => fails(ctx, 0)],
+    ['con respuesta anterior', true, (ctx) => fails(ctx, 0)],
+    ['con respuesta mal formada', false, (ctx) => ctx.resolve(0, null)],
+  ])('%s: muestra la carga, no duplica la petición y no pierde el foco', async (_label, seeded, breakIt) => {
+    const user = userEvent.setup();
+    const ctx = setup();
+    if (seeded) {
+      await ctx.seedInvalidated();
+    }
+    ctx.show(ui);
+    await breakIt(ctx);
+    const retry = await screen.findByRole('button', { name: 'Reintentar' });
+    // Dos clics en la misma tarea, antes de que la pantalla se actualice.
+    act(() => {
+      retry.click();
+      retry.click();
+    });
+    await waitFor(expectLoading);
+    expect(ctx.load).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(focusTarget()).toHaveFocus();
+    expectNoAccess(ctx);
+
+    // Vuelve a fallar: el error reaparece y el teclado también sirve.
+    await fails(ctx, 1);
+    const again = await screen.findByRole('button', { name: 'Reintentar' });
+    expect(focusTarget()).toHaveFocus();
+    again.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(expectLoading);
+    expect(ctx.load).toHaveBeenCalledTimes(3);
+    await ctx.resolve(2, GRANTED);
+    expect(await expectContent()).toBeInTheDocument();
+    expect(focusTarget()).toHaveFocus();
+  });
+
+  it('una recarga en segundo plano que sustituye al botón enfocado tampoco deja el foco en <body>', async () => {
+    const ctx = setup();
+    ctx.show(ui);
+    await fails(ctx, 0);
+    (await screen.findByRole('button', { name: 'Reintentar' })).focus();
+    act(() => void ctx.queryClient.invalidateQueries({ queryKey: effectivePermissionsKey }));
+    await waitFor(expectLoading);
+    expect(focusTarget()).toHaveFocus();
+  });
+});
+
+describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
+  const nameField = () => screen.findByRole('textbox', { name: /Nombre/ });
+
+  async function openForm(button: string) {
+    const user = userEvent.setup();
+    const ctx = setup();
+    ctx.show(<RolesPage />);
+    await ctx.resolve(0, GRANTED);
+    await user.click(await screen.findByRole('button', { name: button }));
+    const field = await nameField();
+    await user.clear(field);
+    await user.type(field, 'Coordinación');
+    return { user, ctx, field };
+  }
+
+  it('staleTime superado, sin conexión y con foco: la pausa no desmonta nada y conserva el texto', async () => {
+    const { ctx, field } = await openForm('Nuevo rol');
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 31_000);
+    onlineManager.setOnline(false);
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    const state = () => ctx.queryClient.getQueryCache().find({ queryKey: effectivePermissionsKey, exact: false })?.state;
+    await waitFor(() => expect(state()?.fetchStatus).toBe('paused'));
+    expect(state()?.isInvalidated).toBe(false);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    expect(screen.queryByText(LOADING)).not.toBeInTheDocument();
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue('Coordinación');
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(ctx.load).toHaveBeenCalledTimes(2));
+    expect(field).toBeInTheDocument();
+    await ctx.resolve(1, GRANTED);
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue('Coordinación');
+    expect(field).toHaveFocus();
+  });
+
+  async function pauseInvalidated(ctx: Setup) {
+    onlineManager.setOnline(false);
+    act(() => void ctx.queryClient.invalidateQueries({ queryKey: effectivePermissionsKey }));
+    await waitFor(expectLoading);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(ctx.load).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  }
+
+  it.each(['Nuevo rol', 'Editar rol Nómina'])('pausa con invalidación en «%s»: deniega y al confirmar restaura el borrador', async (button) => {
+    const { user, ctx } = await openForm(button);
+    if (button !== 'Nuevo rol') {
+      // Volver a pulsar «Editar» no reinicia el formulario ni debe perder su borrador.
+      await user.click(screen.getByRole('button', { name: button }));
+    }
+    await pauseInvalidated(ctx);
+    await ctx.resolve(1, GRANTED);
+    expect(await nameField()).toHaveValue('Coordinación');
+
+    // Cancelar descarta el borrador.
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await user.click(await screen.findByRole('button', { name: 'Nuevo rol' }));
+    expect(await nameField()).toHaveValue('');
+  });
+
+  it('pausa con invalidación: si se retiró el permiso, el formulario no vuelve', async () => {
+    const { ctx } = await openForm('Nuevo rol');
+    await pauseInvalidated(ctx);
+    await ctx.resolve(1, { ...GRANTED, permissions: ['roles:read'] });
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });
 
