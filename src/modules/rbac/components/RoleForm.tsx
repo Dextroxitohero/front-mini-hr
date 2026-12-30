@@ -25,6 +25,10 @@ import {
 export interface RoleFormProps {
   /** Rol `custom` a editar; sin él, el formulario crea un rol de tenant. */
   role?: Role | null;
+  /** Valores con los que montarse en lugar de los del rol: lo que devolvió `onDraftChange` antes de desmontarse. */
+  draft?: RoleFormValues;
+  /** Recibe lo escrito en cada cambio, para quien quiera conservarlo si el formulario se desmonta. */
+  onDraftChange?: (values: RoleFormValues) => void;
   onCancel: () => void;
   /** Tras guardar (la lista ya se invalidó). */
   onSaved?: (role: Role) => void;
@@ -36,10 +40,10 @@ export interface RoleFormProps {
  * (regla 4) y el padre solo lo monta si el actor tiene `roles:create`/`roles:update` (solo UX: el
  * backend vuelve a autorizar). El tenant nunca viaja en el cuerpo: lo decide el backend por la sesión.
  */
-export function RoleForm({ role = null, onCancel, onSaved }: RoleFormProps) {
+export function RoleForm({ role = null, draft, onDraftChange, onCancel, onSaved }: RoleFormProps) {
   const headingId = useId();
   const isEdit = role !== null;
-  const [values, setValues] = useState<RoleFormValues>(() => emptyRoleFormValues(role));
+  const [values, setValues] = useState<RoleFormValues>(() => draft ?? emptyRoleFormValues(role));
   const [errors, setErrors] = useState<RoleFormErrors>({});
   const [formError, setFormError] = useState<ApiError | null>(null);
   const controls = useRef<Partial<Record<RoleFormField, HTMLInputElement | HTMLTextAreaElement | null>>>({});
@@ -68,7 +72,9 @@ export function RoleForm({ role = null, onCancel, onSaved }: RoleFormProps) {
   };
 
   const change = (field: RoleFormField, value: string) => {
-    setValues((previous) => ({ ...previous, [field]: value }));
+    const next = { ...values, [field]: value };
+    setValues(next);
+    onDraftChange?.(next);
     setErrors((previous) => (previous[field] === undefined ? previous : { ...previous, [field]: undefined }));
   };
 

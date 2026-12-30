@@ -1,5 +1,5 @@
-import { createContext, useContext, useState } from 'react';
-import { skipToken, useQuery, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react';
+import { notifyManager, skipToken, useQuery, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query';
 import type { AppScope } from './types';
 
 /**
@@ -11,21 +11,42 @@ import type { AppScope } from './types';
  * La fuente es `GET /api/v1/permissions/effective` (§11.2). `shared` no conoce el adaptador: quien lo tenga indica
  * cómo consultarlo con `EffectivePermissionsSourceContext` (hoy `RbacApiProvider`; mock tipado hasta ADR-004).
  *
- * Falla cerrada. Se deniega **todo** en estos estados:
- * - sin fuente (fuera del provider);
- * - cargando por primera vez;
- * - con la petición en pausa (`fetchStatus: 'paused'`: sin conexión, o con la pestaña oculta entre dos reintentos), aunque
- *   el componente ya estuviera montado: esa espera no tiene límite;
- * - con error, aunque la caché conserve una respuesta anterior;
- * - con datos provisionales (`isPlaceholderData`), que pueden ser de otra identidad;
- * - si al montar el componente la respuesta en caché ya estaba invalidada, hasta que llegue la nueva;
- * - con una respuesta mal formada: `null`, `permissions` que no es un array o `scope` ausente o desconocido.
+ * ## Tabla de estados
  *
- * Excepción deliberada: si se invalida mientras el componente ya está montado, conserva la última respuesta confirmada
- * durante la recarga. Denegar ahí desmontaría la pantalla en cada mutación y se perderían el foco, el formulario y el
- * aviso de éxito. Al terminar la recarga manda su resultado, y si falla se deniega. La ventana dura lo que la petición
- * con sus reintentos y esperas (`shared/api/query/retry.ts`). Si la petición se pausa, la excepción termina: al
- * reanudarse no se vuelve a conceder nada hasta que llegue la respuesta.
+ * Falla cerrada: solo se concede con una respuesta confirmada. Manda la primera fila que se cumpla. «Conservar» = seguir
+ * aplicando la última respuesta confirmada. Cada fila tiene su test en `__tests__/permissions.test.tsx` («tabla de
+ * estados»); si cambias una, cambia las dos.
+ *
+ * | #  | Estado de la consulta                                          | Resultado | `status`  |
+ * |----|----------------------------------------------------------------|-----------|-----------|
+ * | 1  | Sin fuente (fuera del provider)                                | denegar   | `pending` |
+ * | 2  | Sin datos: primera carga, en vuelo o en pausa                  | denegar   | `pending` |
+ * | 3  | Error; si hay una respuesta anterior, también mientras se reintenta | denegar | `error` |
+ * | 4  | Placeholder (`isPlaceholderData`): puede ser de otra identidad | denegar   | `pending` |
+ * | 5  | Pausa **con** invalidación, en cualquier orden                 | denegar   | `pending` |
+ * | 6  | Ya invalidada al montar el componente (sin observadores, o durante la recarga de otro) | denegar | `pending` |
+ * | 7  | Mal formada: `null`, `permissions` no es un array, `scope` ausente o desconocido | denegar | `error` |
+ * | 8  | Invalidada con el componente montado, recargando               | conservar | `success` |
+ * | 9  | Pausa **sin** invalidación                                     | conservar | `success` |
+ * | 10 | Confirmada: vigente, caducada o recargando sin invalidación    | conceder  | `success` |
+ *
+ * Pausa = `fetchStatus: 'paused'`: sin conexión, o con la pestaña oculta entre dos reintentos. No tiene límite de tiempo.
+ *
+ * Qué ocurre al reanudar una pausa:
+ * - **Con** invalidación (fila 5) se sigue denegando, también con la petición ya en vuelo, hasta que llegue la respuesta.
+ * - **Sin** invalidación (fila 9) nada indica que los permisos cambiaran: es una recarga normal en segundo plano, p. ej.
+ *   de `refetchOnWindowFocus`. Se conserva lo confirmado durante la pausa y durante la petición, y las pantallas pueden
+ *   pedir sus datos antes de que llegue la respuesta. El backend autoriza cada una de esas peticiones.
+ *
+ * En ambos casos, al terminar manda el resultado: la respuesta nueva, o la fila 3 si falla.
+ *
+ * La fila 8 es una excepción deliberada: denegar ahí desmontaría la pantalla en cada mutación y se perderían el foco, el
+ * formulario y el aviso de éxito. Dura lo que la petición con sus reintentos (`shared/api/query/retry.ts`); si se pausa,
+ * pasa a la fila 5.
+ *
+ * La fila 5 sí desmonta la pantalla. `RolesPage` guarda fuera de lo que se desmonta el borrador del formulario de rol y lo
+ * restaura al volver a conceder. El resto del estado local (cambios sin guardar de la matriz de permisos, membresía
+ * elegida, diálogos) se pierde: se acepta a cambio de no ofrecer acciones con permisos que pudieron retirarse.
  */
 
 /** Clave `recurso:acción` (p. ej. `roles:read`). El catálogo real lo publica el backend. */
@@ -103,19 +124,25 @@ function snapshotAtMount(query: Query | undefined) {
   return { query, unconfirmedRevision: query?.state.isInvalidated ? query.state.dataUpdateCount : null };
 }
 
+function isPausedAndInvalidated(query: Query | undefined): boolean {
+  return query?.state.fetchStatus === 'paused' && query.state.isInvalidated;
+}
+
 /**
  * `true` si la consulta está invalidada sin respuesta nueva y este componente ya no puede conservar la anterior: empezó a
- * observarla así, o la recarga llegó a pausarse.
+ * observarla así (fila 6), o la recarga llegó a pausarse (fila 5).
  */
 function useAwaitsRevalidation(queryKey: QueryKey): boolean {
-  const query = useQueryClient().getQueryCache().find({ queryKey, exact: true });
+  const cache = useQueryClient().getQueryCache();
+  const query = cache.find({ queryKey, exact: true });
+  // `useQuery` no avisa si se invalida una consulta que ya estaba en pausa: `fetchStatus` no cambia y `isInvalidated` no
+  // forma parte de su resultado. Sin esta suscripción se seguiría concediendo.
+  const subscribe = useCallback((onChange: () => void) => cache.subscribe(notifyManager.batchCalls(onChange)), [cache]);
+  const pausedAndInvalidated = useSyncExternalStore(subscribe, () => isPausedAndInvalidated(query));
+
   const [stored, setStored] = useState(() => snapshotAtMount(query));
   let snapshot = stored;
-  const pausedUnconfirmed =
-    query?.state.fetchStatus === 'paused' &&
-    query.state.isInvalidated &&
-    stored.unconfirmedRevision !== query.state.dataUpdateCount;
-  if (stored.query !== query || pausedUnconfirmed) {
+  if (stored.query !== query || (pausedAndInvalidated && stored.unconfirmedRevision !== query?.state.dataUpdateCount)) {
     // Otra identidad (otra key) o una recarga en pausa equivalen a montar de nuevo.
     snapshot = snapshotAtMount(query);
     setStored(snapshot);
@@ -124,13 +151,13 @@ function useAwaitsRevalidation(queryKey: QueryKey): boolean {
 }
 
 /**
- * Permisos efectivos vigentes en la caché. Se leen de la consulta y no de un valor copiado a un contexto. Los estados
- * que deniegan están en la cabecera de este archivo; una respuesta mal formada se expone como `error`.
+ * Permisos efectivos vigentes en la caché. Se leen de la consulta y no de un valor copiado a un contexto. El
+ * resultado de cada estado está en la tabla de la cabecera de este archivo; una respuesta mal formada se expone como `error`.
  */
 export function useEffectivePermissionsState(): EffectivePermissions {
   const source = useContext(EffectivePermissionsSourceContext);
   const queryKey = source?.queryKey ?? NO_SOURCE_KEY;
-  const { status, data, isPlaceholderData, fetchStatus } = useQuery<GrantedPermissions>({
+  const { status, data, isPlaceholderData } = useQuery<GrantedPermissions>({
     queryKey,
     queryFn: source?.queryFn ?? skipToken,
     refetchOnMount: shouldFetchOnMount,
@@ -143,7 +170,7 @@ export function useEffectivePermissionsState(): EffectivePermissions {
   if (status !== 'success') {
     return { status };
   }
-  if (isPlaceholderData || fetchStatus === 'paused' || awaitsRevalidation) {
+  if (isPlaceholderData || awaitsRevalidation) {
     return { status: 'pending' };
   }
   return isWellFormed(data) ? { status, scope: data.scope, permissions: data.permissions } : { status: 'error' };

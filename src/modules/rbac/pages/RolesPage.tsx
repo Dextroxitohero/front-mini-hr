@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Can, usePermission } from '@/shared/auth';
 import { Button } from '@/shared/ui/components/button';
-import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
+import { AccessDeniedState, LoadingState } from '@/shared/ui/states';
 import type { Role } from '../api/types';
 import { MembershipRolesSection } from '../components/MembershipRolesSection';
+import { PermissionsErrorState } from '../components/PermissionsErrorState';
 import { RoleForm } from '../components/RoleForm';
+import type { RoleFormValues } from '../components/role-form-validation';
 import { RolePermissionsPanel } from '../components/RolePermissionsPanel';
 import { useMembershipOptions } from '../context/membership-options-context';
 import { usePermissionsGate } from '../hooks/usePermissionsGate';
@@ -16,6 +18,18 @@ import { RolesTable } from './RolesTable';
 
 /** Panel abierto: crear, editar un rol concreto o ver/editar sus permisos (FE-05-003). */
 type FormTarget = { mode: 'create' } | { mode: 'edit'; role: Role } | { mode: 'permissions'; role: Role };
+
+interface OpenForm {
+  identity: string;
+  target: FormTarget;
+  /**
+   * Lo escrito en el formulario de rol. Vive aquí porque el formulario se desmonta si dejan de conocerse los permisos (p. ej.
+   * una recarga en pausa tras invalidarlos) y se vuelve a montar al confirmarlos.
+   */
+  draft?: RoleFormValues;
+}
+
+const panelKey = (target: FormTarget) => (target.mode === 'create' ? 'create' : `${target.mode}-${target.role.id}`);
 
 /**
  * Página de roles de sistema y personalizados (FE-05-001, acciones FE-05-007, formulario FE-05-002,
@@ -30,7 +44,7 @@ export function RolesPage() {
   const effective = usePermissionsGate();
   const identity = useSessionIdentity();
   const memberships = useMembershipOptions();
-  const [openForm, setOpenForm] = useState<{ identity: string; target: FormTarget } | null>(null);
+  const [openForm, setOpenForm] = useState<OpenForm | null>(null);
   const keys = useRbacPermissionKeys();
   const canReadRoles = usePermission(keys.rolesRead);
   const canCreate = usePermission(keys.rolesCreate);
@@ -40,8 +54,14 @@ export function RolesPage() {
   const canViewPermissions = usePermission(keys.permissionsRead);
 
   // Aislamiento de sesión: un formulario abierto con otra identidad se descarta.
-  const target = openForm && openForm.identity === identity ? openForm.target : null;
-  const open = (next: FormTarget) => setOpenForm({ identity, target: next });
+  const current = openForm && openForm.identity === identity ? openForm : null;
+  const target = current?.target ?? null;
+  const open = (next: FormTarget) => {
+    // Volver a abrir el mismo formulario no lo reinicia, así que su borrador sigue vigente.
+    const draft = target && panelKey(target) === panelKey(next) ? current?.draft : undefined;
+    setOpenForm({ identity, target: next, draft });
+  };
+  const saveDraft = (draft: RoleFormValues) => setOpenForm((previous) => previous && { ...previous, draft });
   const close = () => setOpenForm(null);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -59,26 +79,26 @@ export function RolesPage() {
   if (effective.status === 'pending') {
     content = <LoadingState label="Cargando permisos…" />;
   } else if (effective.status === 'error') {
-    content = (
-      <ErrorState
-        title="No pudimos verificar tus permisos"
-        description={effective.description}
-        requestId={effective.requestId}
-        onRetry={effective.retry}
-      />
-    );
+    content = <PermissionsErrorState error={effective} focusTarget={headingRef} />;
   } else if (!canReadRoles) {
     content = <AccessDeniedState description="No tienes permiso para ver los roles." />;
   } else {
     // Sin el permiso correspondiente el formulario no está disponible (criterio 3).
     form =
       target?.mode === 'create' && canCreate ? (
-        <RoleForm key="create" onCancel={close} onSaved={close} />
+        <RoleForm key={panelKey(target)} draft={current?.draft} onDraftChange={saveDraft} onCancel={close} onSaved={close} />
       ) : target?.mode === 'edit' && canEdit && isRoleMutable(target.role) ? (
-        <RoleForm key={`edit-${target.role.id}`} role={target.role} onCancel={close} onSaved={close} />
+        <RoleForm
+          key={panelKey(target)}
+          role={target.role}
+          draft={current?.draft}
+          onDraftChange={saveDraft}
+          onCancel={close}
+          onSaved={close}
+        />
       ) : target?.mode === 'permissions' && canViewPermissions ? (
         <RolePermissionsPanel
-          key={`permissions-${target.role.id}`}
+          key={panelKey(target)}
           roleId={target.role.id}
           roleName={target.role.name}
           canEdit={canEdit}

@@ -16,6 +16,7 @@ import { useRolePermissions } from '../hooks/useRolePermissions';
 import { useRolesList } from '../hooks/useRolesList';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
 import { NativeSelect } from './NativeSelect';
+import { PermissionsErrorState } from './PermissionsErrorState';
 import { RoleTypeBadge } from './RoleTypeBadge';
 import { listAssignableRoles, missingPermissions, roleAssignmentErrorMessage } from './role-assignment-model';
 
@@ -32,34 +33,34 @@ export interface MembershipRolesPanelProps {
  * autorizar y a aplicar las reglas 2, 5 y 6.
  */
 export function MembershipRolesPanel({ membershipId, membershipLabel }: MembershipRolesPanelProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const effective = usePermissionsGate();
   const canRead = usePermission(useRbacPermissionKeys().roleAssignmentsRead);
   const identity = useSessionIdentity();
 
+  let content;
   if (effective.status === 'pending') {
-    return <LoadingState label="Cargando permisos…" />;
-  }
-  if (effective.status === 'error') {
-    return (
-      <ErrorState
-        title="No pudimos verificar tus permisos"
-        description={effective.description}
-        requestId={effective.requestId}
-        onRetry={effective.retry}
+    content = <LoadingState label="Cargando permisos…" />;
+  } else if (effective.status === 'error') {
+    content = <PermissionsErrorState error={effective} focusTarget={containerRef} />;
+  } else if (!canRead) {
+    content = <AccessDeniedState description="No tienes permiso para ver los roles de esta membresía." />;
+  } else {
+    content = (
+      // La `key` descarta selección, confirmación y errores si cambia la identidad de sesión o la membresía.
+      <MembershipRoles
+        key={`${identity}|${membershipId}`}
+        membershipId={membershipId}
+        membershipLabel={membershipLabel}
+        context={effective.context}
       />
     );
   }
-  if (!canRead) {
-    return <AccessDeniedState description="No tienes permiso para ver los roles de esta membresía." />;
-  }
   return (
-    // La `key` descarta selección, confirmación y errores si cambia la identidad de sesión o la membresía.
-    <MembershipRoles
-      key={`${identity}|${membershipId}`}
-      membershipId={membershipId}
-      membershipLabel={membershipLabel}
-      context={effective.context}
-    />
+    // Existe en todos los estados: recibe el foco al reintentar y lo mantiene cuando llega el resultado.
+    <div ref={containerRef} role="group" aria-label={`Roles de ${membershipLabel}`} tabIndex={-1} className="outline-none">
+      {content}
+    </div>
   );
 }
 

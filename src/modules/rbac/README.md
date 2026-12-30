@@ -49,11 +49,14 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
   otra cosa. `useRbacPermissionKeys()` da la clave del ámbito activo, o `null` si §11 no la define.
 - **Sesión**: la identidad forma parte de la key de la consulta; al cambiarla se vuelve a «sin permiso» hasta la nueva
   respuesta.
-- **Sin conexión**: si la petición de permisos queda en pausa se deniega, aunque la pantalla ya estuviera abierta.
+- **Sin conexión**: si la petición de permisos queda en pausa se deniega solo si estaban invalidados o nunca se confirmaron;
+  una recarga por foco en pausa conserva la pantalla. La tabla completa de estados está en la cabecera de
+  `src/shared/auth/permissions.ts`. Si se deniega, `RolesPage` conserva el borrador del formulario de rol.
 - **Pantallas**: `RolesPage` y `MembershipRolesPanel` usan `usePermissionsGate()`. «No tienes permiso» solo aparece con los
-  permisos confirmados; pendientes → «Cargando permisos…»; fallo o respuesta mal formada → error con «Reintentar».
-- `whenDenied="disable"` espera un control que aplique `disabled`; un enlace se pinta sin destino, fuera del teclado. Ninguna
-  pantalla la usa todavía: las ya aprobadas ocultan la acción.
+  permisos confirmados; pendientes → «Cargando permisos…»; fallo o respuesta mal formada → error con «Reintentar»,
+  que muestra la carga mientras la petición está en vuelo y lleva el foco al título (o al contenedor del panel).
+- `whenDenied="disable"` espera un control que aplique `disabled`; un enlace, suelto o dentro del control, se pinta sin
+  destino, fuera del teclado. Ninguna pantalla la usa todavía: las ya aprobadas ocultan la acción.
 - No cubren la regla 6 (escalamiento): `PermissionMatrix` y `missingPermissions` comparan las claves de un rol con las del
   actor; es una regla sobre los datos del rol, no sobre si se ofrece una acción.
 
