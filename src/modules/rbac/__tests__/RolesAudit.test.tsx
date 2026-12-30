@@ -1,5 +1,5 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider, focusManager, type QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { AppRoutes } from '@/app/router';
@@ -46,7 +46,7 @@ function mockApi(options: Partial<MockRbacApiOptions> = {}) {
   return api;
 }
 
-function renderAudit(api: RbacApi, session: Session | null = SESSION, ui = <RolesAuditPage />) {
+function renderAudit(api: RbacApi, session: Session | null = SESSION, ui = <RolesAuditPage />, queryClient = createTestQueryClient()) {
   return {
     user: userEvent.setup(),
     ...renderWithQueryClient(
@@ -55,6 +55,7 @@ function renderAudit(api: RbacApi, session: Session | null = SESSION, ui = <Role
           <RbacApiProvider api={api}>{ui}</RbacApiProvider>
         </SessionProvider>
       </MemoryRouter>,
+      { queryClient },
     ),
   };
 }
@@ -66,6 +67,20 @@ function mockBrowserTimeZone(timeZone: string) {
     return { ...original.call(this), timeZone };
   });
 }
+
+/** Lo que queda en la caché de la auditoría, como texto. */
+const cachedAudit = (client: QueryClient) =>
+  JSON.stringify(client.getQueryCache().findAll({ queryKey: ['rbac-audit-events'] }).map((query) => query.state.data ?? null));
+
+/** Vuelve a la pestaña: TanStack Query revalida. */
+function refocusWindow() {
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+}
+
+afterEach(() => focusManager.setFocused(undefined));
 
 const findTable = () => screen.findByRole('table', { name: TABLE });
 const bodyRows = (table: HTMLElement) => within(table).getAllByRole('row').slice(1);
@@ -203,6 +218,21 @@ describe('RolesAuditPage: estados', () => {
     expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    [404, 'NOT_FOUND'],
+    [501, 'INTERNAL_ERROR'],
+  ] as const)('%i con filas ya cargadas: «Auditoría no disponible», sin filas ni reintento', async (status, code) => {
+    const api = mockApi({ auditEvents: buildEvents(25) });
+    renderAudit(api);
+    await findTable();
+
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status, code }));
+    refocusWindow();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Auditoría no disponible');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reintentar|Cargar más/ })).not.toBeInTheDocument();
+  });
+
   it('una recarga fallida conserva los eventos y avisa de que pueden estar desactualizados', async () => {
     const api = mockApi({ auditEvents: [EVENT] });
     const { user, queryClient } = renderAudit(api);
@@ -235,6 +265,22 @@ describe('RolesAuditPage: paginación por cursor', () => {
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
   });
 
+  it('un evento repetido entre páginas se pinta una vez, con su primera aparición', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const api = mockApi();
+    jest
+      .mocked(api.listAuditEvents)
+      .mockResolvedValueOnce(pageOf([EVENT], 'c2'))
+      .mockResolvedValueOnce(pageOf([{ ...EVENT, actorId: 'actor-repetido' }, { ...EVENT, id: 'ev-2', actorId: 'actor-2' }]));
+    const { user } = renderAudit(api);
+    const table = await findTable();
+
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await within(table).findByText('actor-2');
+    expect(bodyRows(table).map((row) => cellTexts(row)[1])).toEqual(['actor-opaco-1', 'actor-2']);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
   it('si falla la página siguiente conserva las filas, muestra el folio y reintenta', async () => {
     const api = mockApi({ auditEvents: buildEvents(25) });
     const { user } = renderAudit(api);
@@ -250,6 +296,86 @@ describe('RolesAuditPage: paginación por cursor', () => {
     await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(bodyRows(table)).toHaveLength(25));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('RolesAuditPage: reintento con filas ya cargadas', () => {
+  it.each([
+    ['la página siguiente', 'Cargando más eventos…'],
+    ['la recarga', 'Actualizando la auditoría…'],
+  ])('%s: muestra la carga y dos clics lanzan una sola petición', async (kind, label) => {
+    const api = mockApi({ auditEvents: buildEvents(25) });
+    const { user, queryClient } = renderAudit(api);
+    const table = await findTable();
+
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 500, code: 'INTERNAL_ERROR' }));
+    if (kind === 'la recarga') {
+      await act(() => queryClient.invalidateQueries({ queryKey: ['rbac-audit-events'] }));
+    } else {
+      await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    }
+    const button = await screen.findByRole('button', { name: 'Reintentar' });
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(2);
+
+    let respond!: (page: ReturnType<typeof pageOf>) => void;
+    jest.mocked(api.listAuditEvents).mockReturnValue(new Promise((resolve) => (respond = resolve)));
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    const loading = await screen.findByText(label);
+    expect(loading.closest('[role="status"]')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(bodyRows(table)).toHaveLength(20);
+    expect(screen.getByRole('group', { name: 'Eventos de auditoría' })).toHaveFocus();
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(3);
+
+    await act(async () => respond(pageOf([{ ...EVENT, id: 'ev-nuevo' }])));
+    await waitFor(() => expect(screen.queryByText(label)).not.toBeInTheDocument());
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('RolesAuditPage: foco y anuncio al cargar más', () => {
+  it('el foco va a la primera fila nueva y se anuncia cuántas hay', async () => {
+    const { user } = renderAudit(mockApi({ auditEvents: buildEvents(25) }));
+    const table = await findTable();
+
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(bodyRows(table)[20]).toHaveFocus());
+    expect(screen.getByRole('status')).toHaveTextContent('5 eventos nuevos. 25 en total.');
+  });
+
+  it.each([
+    ['vacía', []],
+    ['con solo eventos repetidos', [EVENT]],
+  ])('una página %s lleva el foco al contenedor', async (_label, items) => {
+    const api = mockApi();
+    jest.mocked(api.listAuditEvents).mockResolvedValueOnce(pageOf([EVENT], 'c2')).mockResolvedValueOnce(pageOf(items));
+    const { user } = renderAudit(api);
+    await findTable();
+
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('No hay eventos nuevos en esta página.'));
+    expect(screen.getByRole('group', { name: 'Eventos de auditoría' })).toHaveFocus();
+  });
+
+  it('no quita el foco a quien ya se movió a otra parte', async () => {
+    const api = mockApi();
+    let respond!: (page: ReturnType<typeof pageOf>) => void;
+    jest
+      .mocked(api.listAuditEvents)
+      .mockResolvedValueOnce(pageOf([EVENT], 'c2'))
+      .mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+    const { user } = renderAudit(api);
+    await findTable();
+
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    const back = screen.getByRole('link', { name: 'Volver a roles' });
+    act(() => back.focus());
+    await act(async () => respond(pageOf([{ ...EVENT, id: 'ev-2' }])));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 evento nuevo. 2 en total.'));
+    expect(back).toHaveFocus();
   });
 });
 
@@ -283,6 +409,91 @@ describe('RolesAuditPage: acceso', () => {
     jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
     await user.click(screen.getByRole('button', { name: 'Cargar más' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(DENIED);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [500, 'INTERNAL_ERROR'],
+    [404, 'NOT_FOUND'],
+    [401, 'UNAUTHENTICATED'],
+    [0, 'NETWORK_ERROR'],
+  ] as const)('403 y después %i al volver el foco: las filas no reaparecen', async (status, code) => {
+    const api = mockApi({ auditEvents: [EVENT] });
+    const { queryClient } = renderAudit(api);
+    await findTable();
+    expect(cachedAudit(queryClient)).toContain('actor-opaco-1');
+
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(DENIED));
+    expect(cachedAudit(queryClient)).not.toContain('actor-opaco-1');
+
+    const next = createMockError({ status, code: code as 'INTERNAL_ERROR', requestId: 'req-despues' });
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(next);
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('req-despues'));
+    expect(screen.queryByText('actor-opaco-1')).not.toBeInTheDocument();
+
+    // Solo una respuesta correcta los devuelve.
+    refocusWindow();
+    expect(bodyRows(await findTable())).toHaveLength(1);
+  });
+
+  it('403, salir y volver a entrar con 500: las filas no reaparecen', async () => {
+    const queryClient = createTestQueryClient();
+    const defaults = queryClient.getDefaultOptions();
+    // Como en la app: la caché sobrevive a la salida de la vista.
+    queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, gcTime: 60_000 } });
+    const api = mockApi({ auditEvents: [EVENT] });
+    const { unmount } = renderAudit(api, SESSION, <RolesAuditPage />, queryClient);
+    await findTable();
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(DENIED));
+    unmount();
+
+    jest
+      .mocked(api.listAuditEvents)
+      .mockRejectedValueOnce(createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-vuelta' }));
+    renderAudit(api, SESSION, <RolesAuditPage />, queryClient);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('req-vuelta'));
+    expect(screen.queryByText('actor-opaco-1')).not.toBeInTheDocument();
+    expect(cachedAudit(queryClient)).not.toContain('actor-opaco-1');
+    queryClient.clear();
+  });
+
+  it.each([
+    ['403 con otro code', 403, 'BUSINESS_RULE_VIOLATION'],
+    ['FORBIDDEN con otro status', 400, 'FORBIDDEN'],
+  ] as const)('%s también deniega y borra las filas', async (_label, status, code) => {
+    const api = mockApi({ auditEvents: [EVENT] });
+    const { queryClient } = renderAudit(api);
+    await findTable();
+
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status, code }));
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(DENIED));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(cachedAudit(queryClient)).not.toContain('actor-opaco-1');
+  });
+
+  it('403 en la página siguiente borra todas las páginas ya cargadas', async () => {
+    const api = mockApi({ auditEvents: buildEvents(45) });
+    const { user, queryClient } = renderAudit(api);
+    const table = await findTable();
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(bodyRows(table)).toHaveLength(40));
+
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(DENIED));
+    expect(cachedAudit(queryClient)).not.toContain('actor-opaco-1');
+
+    jest
+      .mocked(api.listAuditEvents)
+      .mockRejectedValueOnce(createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-despues' }));
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('req-despues'));
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
@@ -368,6 +579,14 @@ describe('ruta /app/roles/auditoria', () => {
 });
 
 describe('mock de GET /audit-events', () => {
+  it('un payload o un correo del evento no llegan a la caché', async () => {
+    const extra = { ...EVENT, actorEmail: 'ana@example.invalid', payload: { permissionKeys: ['medical-records:read'] } };
+    const { queryClient } = renderAudit(mockApi({ auditEvents: [extra] }));
+    await findTable();
+    expect(cachedAudit(queryClient)).toContain('actor-opaco-1');
+    expect(cachedAudit(queryClient)).not.toMatch(/example\.invalid|payload|actorEmail|medical-records/);
+  });
+
   it('lista solo el tenant de la sesión, de más reciente a más antiguo, y pagina', async () => {
     const api = createMockRbacApi({ session: SESSION });
     const first = await api.listAuditEvents({ resourceType: 'role' });
