@@ -1,5 +1,5 @@
 import type { Permission } from '../api';
-import { applyPermissionChanges, buildPermissionMatrix, hasSamePermissions } from '../components/permission-matrix-model';
+import { applyPermissionChanges, buildPermissionMatrix, findRejectedKeys, hasSamePermissions } from '../components/permission-matrix-model';
 
 function permission(resource: string, action: string): Permission {
   return { key: `${resource}:${action}`, resource, action, scope: 'tenant', description: `${action} ${resource}` };
@@ -42,6 +42,24 @@ describe('applyPermissionChanges', () => {
     ]);
     expect(applyPermissionChanges(['a:read'], changes, [])).toEqual(['a:read']);
   });
+
+  it('una clave desconocida no poseída se puede quitar, pero no otorgar', () => {
+    const changes = new Map([
+      ['old:read', false],
+      ['old:write', true],
+    ]);
+    expect(applyPermissionChanges(['old:read', 'a:read'], changes, [], ['old:read', 'old:write'])).toEqual(['a:read']);
+  });
+});
+
+it('findRejectedKeys solo devuelve claves enviadas, sea cual sea el campo del detalle', () => {
+  const details = [
+    { field: 'permissionKeys', issue: 'old:read' },
+    { field: 'old:write', issue: 'unknown' },
+    { field: 'permissionKeys', issue: 'no:enviada' },
+  ];
+  expect(findRejectedKeys(details, ['a:read', 'old:read', 'old:write'])).toEqual(['old:read', 'old:write']);
+  expect(findRejectedKeys([], ['a:read'])).toEqual([]);
 });
 
 it('hasSamePermissions compara conjuntos sin importar el orden', () => {

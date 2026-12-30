@@ -96,6 +96,16 @@ describe('createMockRbacApi — permisos de un rol (FE-05-003, §11.2/§11.4)', 
       expect(error.details).toEqual([{ field: 'permissionKeys', issue: 'nada:hacer' }]);
     });
 
+    it('valida el conjunto completo: conservar una clave desconocida que el rol ya tenía → 422; quitarla se acepta', async () => {
+      const role = { ...MOCK_ROLES.find(({ id }) => id === PAYROLL)!, permissionKeys: ['legacy:read'], permissionCount: 1 };
+      const api = createMockRbacApi({ session: MOCK_SESSIONS.tenantAdmin, roles: [role] });
+      const error = await captureError(api.setRolePermissions(PAYROLL, { permissionKeys: ['legacy:read', 'roles:read'] }));
+      expect(error).toMatchObject({ status: 422, code: 'RBAC_UNKNOWN_PERMISSION' });
+      expect(error.details).toEqual([{ field: 'permissionKeys', issue: 'legacy:read' }]);
+      expect((await api.getRole(PAYROLL)).permissionKeys).toEqual(['legacy:read']);
+      expect((await api.setRolePermissions(PAYROLL, { permissionKeys: ['roles:read'] })).permissionKeys).toEqual(['roles:read']);
+    });
+
     it.each([
       [{}, 'required'],
       [{ permissionKeys: 'roles:read' }, 'invalid_type'],

@@ -219,17 +219,161 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
         expect(api.setRolePermissions).toHaveBeenLastCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['roles:delete', 'roles:read'] }),
       );
     });
+  });
 
-    it('conserva en el envío los permisos fuera del catálogo y avisa', async () => {
-      const api = mockApi({ roles: [{ ...PAYROLL_ROLE, permissionKeys: ['legacy:read'], permissionCount: 1 }] });
-      jest.mocked(api.setRolePermissions).mockResolvedValue(PAYROLL_ROLE);
+  describe('claves fuera del catálogo (§11.4, FE-05-003-FIX)', () => {
+    const BLOCKED = 'Para guardar, quita antes los permisos fuera del catálogo.';
+    const legacyApi = (permissionKeys: string[]) =>
+      mockApi({ roles: [{ ...PAYROLL_ROLE, permissionKeys, permissionCount: permissionKeys.length }] });
+    const outsideList = (panel: HTMLElement) => within(panel).getByRole('list', { name: 'Permisos fuera del catálogo' });
+    const removeButton = (panel: HTMLElement, key: string) =>
+      within(panel).getByRole('button', { name: `Quitar permiso fuera del catálogo ${key}` });
+
+    it('las lista y no permite guardar mientras quede alguna, ni forzando el envío', async () => {
+      const api = legacyApi(['legacy:read', 'legacy:write', 'employees:read']);
       const { user } = renderPage(api);
       const { panel } = await openMatrix(user, 'Nómina');
 
-      expect(panel).toHaveTextContent('El rol tiene permisos que no están en el catálogo y se conservan al guardar: legacy:read.');
+      expect(within(outsideList(panel)).getAllByRole('listitem')).toHaveLength(2);
+      expect(outsideList(panel)).toHaveTextContent('legacy:read');
+      expect(saveButton(panel)).toBeDisabled();
+      expect(saveButton(panel)).toHaveAccessibleDescription(BLOCKED);
+
+      await user.click(box(panel, 'roles:read'));
+      await user.click(removeButton(panel, 'legacy:read'));
+      expect(within(outsideList(panel)).getAllByRole('listitem')).toHaveLength(1);
+      expect(saveButton(panel)).toBeDisabled();
+      expect(saveButton(panel)).toHaveAccessibleDescription(BLOCKED);
+      fireEvent.submit(within(panel).getByRole('form'));
+      expect(api.setRolePermissions).not.toHaveBeenCalled();
+    });
+
+    it('al quitarlas (aunque el actor no las posea) el PUT real se acepta sin ellas', async () => {
+      const api = legacyApi(['legacy:read', 'employees:read']);
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(removeButton(panel, 'legacy:read'));
+
+      expect(within(panel).queryByRole('list', { name: 'Permisos fuera del catálogo' })).not.toBeInTheDocument();
+      expect(within(panel).getByRole('status')).toHaveTextContent('Quitados del conjunto que se guardará: legacy:read.');
+      expect(within(panel).getByRole('heading', { name: 'Permisos fuera del catálogo' })).toHaveFocus();
+      expect(saveButton(panel)).toBeEnabled();
+      expect(saveButton(panel)).not.toHaveAccessibleDescription();
+      await user.click(saveButton(panel));
+
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(api.setRolePermissions).toHaveBeenCalledTimes(1);
+      expect(api.setRolePermissions).toHaveBeenCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['employees:read', 'roles:read'] });
+      expect((await api.getRole(PAYROLL_ROLE.id)).permissionKeys).toEqual(['employees:read', 'roles:read']);
+    });
+
+    it('catálogo desactualizado: el servidor responde RBAC_UNKNOWN_PERMISSION, la clave queda marcada y se puede quitar', async () => {
+      // El catálogo en pantalla aún ofrece payroll:export; el servidor (mock real) ya no lo reconoce.
+      const api = withPermissions(mockApi(), 'tenant', [...ACTOR_PERMISSIONS, 'payroll:export']);
+      const current = await api.listPermissions();
+      jest.mocked(api.listPermissions).mockResolvedValueOnce({
+        items: [
+          ...current.items,
+          { key: 'payroll:export', resource: 'payroll', action: 'export', scope: 'tenant', description: 'Exportar nómina' },
+        ],
+      });
+      const { user, notifyError } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(box(panel, 'payroll:export'));
+      await user.click(saveButton(panel));
+
+      const alert = await within(panel).findByRole('alert');
+      expect(alert).toHaveTextContent('Hay permisos que no existen en el catálogo.');
+      expect(alert).toHaveTextContent('Folio de soporte:');
+      const item = within(outsideList(panel)).getByRole('listitem');
+      expect(item).toHaveTextContent('payroll:export');
+      expect(item).toHaveTextContent('Rechazado por el servidor');
+      expect(saveButton(panel)).toBeDisabled();
+      expect(saveButton(panel)).toHaveAccessibleDescription(BLOCKED);
+      // El catálogo se refresca y la casilla obsoleta desaparece; el resto de cambios se conserva.
+      await waitFor(() => expect(within(panel).queryByRole('checkbox', { name: /payroll:export/ })).not.toBeInTheDocument());
+      expect(box(panel, 'roles:read')).toBeChecked();
+      expect(notifyError).not.toHaveBeenCalled();
+
+      await user.click(removeButton(panel, 'payroll:export'));
+      await user.click(saveButton(panel));
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(api.setRolePermissions).toHaveBeenLastCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['roles:read'] });
+    });
+
+    it('en solo lectura se listan sin acción para quitarlas', async () => {
+      const api = withPermissions(legacyApi(['legacy:read']), 'tenant', ['roles:read', 'permissions:read']);
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina', 'Ver');
+      expect(outsideList(panel)).toHaveTextContent('legacy:read');
+      expect(within(panel).queryByRole('button', { name: /^Quitar/ })).not.toBeInTheDocument();
+    });
+
+    it('con el catálogo vacío también se listan y se pueden quitar', async () => {
+      const api = legacyApi(['legacy:read']);
+      jest.mocked(api.listPermissions).mockResolvedValue({ items: [] });
+      const { user } = renderPage(api);
+      const panel = await openPanel(user, 'Nómina');
+      expect(await within(panel).findByText('No hay permisos en el catálogo')).toBeInTheDocument();
+      await user.click(removeButton(panel, 'legacy:read'));
+      expect(saveButton(panel)).toBeEnabled();
+    });
+  });
+
+  describe('foco al cerrar el panel (FE-05-003-FIX)', () => {
+    const opener = (roleName: string, verb: 'Ver' | 'Editar' = 'Editar') =>
+      screen.getByRole('button', { name: `${verb} permisos del rol ${roleName}` });
+
+    it('guardar lo devuelve al botón que abrió el panel', async () => {
+      const { user } = renderPage(mockApi());
+      const { panel } = await openMatrix(user, 'Nómina');
       await user.click(box(panel, 'roles:read'));
       await user.click(saveButton(panel));
-      expect(api.setRolePermissions).toHaveBeenCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['legacy:read', 'roles:read'] });
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(opener('Nómina')).toHaveFocus();
+    });
+
+    it.each([
+      ['Cancelar', 'Nómina', 'Editar'],
+      ['Cerrar', 'Administrador', 'Ver'],
+    ] as const)('%s lo devuelve al botón que abrió el panel', async (action, roleName, verb) => {
+      const { user } = renderPage(mockApi());
+      const { panel } = await openMatrix(user, roleName, verb);
+      await user.click(within(panel).getByRole('button', { name: action }));
+      expect(queryPanel()).not.toBeInTheDocument();
+      expect(opener(roleName, verb)).toHaveFocus();
+    });
+
+    it('si la fila ya no existe, va al título de la página', async () => {
+      const api = mockApi();
+      const { user, queryClient } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await api.deleteRole(PAYROLL_ROLE.id);
+      await act(() => queryClient.invalidateQueries({ queryKey: roleKeys.lists() }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: /permisos del rol Nómina/ })).not.toBeInTheDocument());
+      await user.click(within(panel).getByRole('button', { name: 'Cancelar' }));
+      expect(screen.getByRole('heading', { level: 1, name: 'Roles' })).toHaveFocus();
+    });
+
+    it('si al guardar el actor pierde el acceso a los permisos, va al título de la página', async () => {
+      const api = mockApi();
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      withPermissions(api, 'tenant', ['roles:read']);
+      await user.click(saveButton(panel));
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(screen.getByRole('heading', { level: 1, name: 'Roles' })).toHaveFocus();
+    });
+
+    it('abrir el formulario de edición desde el panel no devuelve el foco al botón de permisos', async () => {
+      const { user } = renderPage(mockApi());
+      await openMatrix(user, 'Nómina');
+      await user.click(screen.getByRole('button', { name: 'Editar rol Nómina' }));
+      expect(queryPanel()).not.toBeInTheDocument();
+      expect(opener('Nómina')).not.toHaveFocus();
     });
   });
 
