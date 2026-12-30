@@ -18,6 +18,28 @@ El frontend solo habla con el Gateway mediante el contrato REST (ADR-002); no im
 | `npm run typecheck` | `tsc -b --noEmit` (`strict: true`) |
 | `npm run lint` | ESLint (flat config, typescript-eslint, react-hooks, react-refresh) |
 | `npm test` | Jest unitario (jsdom + Testing Library). Sin E2E ni integración (ADR-003) |
+| `npm run test:coverage` | Jest con cobertura; falla si baja del umbral (ver «Cobertura») |
+
+## Cobertura
+
+`npm run test:coverage` termina con error si la cobertura global baja del umbral de `coverageThreshold.global` en
+`jest.config.cjs`. CI ejecuta ese mismo script. `npm test` no mide cobertura ni aplica el umbral.
+
+| Métrica | Umbral |
+|---|---|
+| Sentencias (`statements`) | 98 % |
+| Ramas (`branches`) | 94 % |
+| Funciones (`functions`) | 96 % |
+| Líneas (`lines`) | 98 % |
+
+El umbral es global, no por archivo, y cuenta también los archivos de `src/` que ninguna prueba importa
+(`collectCoverageFrom`).
+
+- **Si falla:** añade las pruebas que faltan. `coverage/lcov-report/index.html` muestra qué queda sin cubrir.
+- **Para subirlo:** ejecuta `npm run test:coverage`, redondea hacia abajo al entero cada porcentaje del resumen y
+  actualiza `jest.config.cjs` y esta tabla en el mismo commit.
+- **Nunca se baja** sin justificarlo en la tarea que lo necesita. Tampoco se esquiva excluyendo archivos de
+  `collectCoverageFrom`: eso exige la misma justificación.
 
 ## Estructura
 

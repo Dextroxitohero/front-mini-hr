@@ -40,4 +40,13 @@ module.exports = {
   ],
   coverageDirectory: 'coverage',
   coverageReporters: ['text-summary', 'lcov'],
+  // Umbral global: `npm run test:coverage` (y CI) falla si la cobertura baja. Cómo subirlo: README, "Cobertura".
+  coverageThreshold: {
+    global: {
+      statements: 98,
+      branches: 94,
+      functions: 96,
+      lines: 98,
+    },
+  },
 };
