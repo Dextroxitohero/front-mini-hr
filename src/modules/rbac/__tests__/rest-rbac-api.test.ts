@@ -104,6 +104,42 @@ describe('createRestRbacApi (contrato §11)', () => {
     await expect(call).rejects.toMatchObject({ status, code, requestId: `req-${code}`, details });
   });
 
+  it('GET /roles/{roleId} devuelve permissionKeys y codifica el id opaco (FE-05-003)', async () => {
+    const role = MOCK_TENANT_ROLES[2]!;
+    const { api, calls } = createTestApi(mockJsonResponse(role));
+
+    await expect(createRestRbacApi(api).getRole('rol/../x?y')).resolves.toEqual(role);
+    expect(calls[0]!.url).toBe('https://gw.test/api/v1/roles/rol%2F..%2Fx%3Fy');
+    expect(calls[0]!.init.method).toBe('GET');
+  });
+
+  it('PUT /roles/{roleId}/permissions con el conjunto completo (FE-05-003)', async () => {
+    const role = MOCK_TENANT_ROLES[2]!;
+    const { api, calls } = createTestApi(mockJsonResponse(role));
+
+    await expect(
+      createRestRbacApi(api).setRolePermissions('rol/x', { permissionKeys: ['employees:read', 'roles:read'] }),
+    ).resolves.toEqual(role);
+    expect(calls[0]!.url).toBe('https://gw.test/api/v1/roles/rol%2Fx/permissions');
+    expect(calls[0]!.init.method).toBe('PUT');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ permissionKeys: ['employees:read', 'roles:read'] });
+  });
+
+  it.each([
+    [422, 'RBAC_PRIVILEGE_ESCALATION'],
+    [422, 'RBAC_SYSTEM_ROLE_IMMUTABLE'],
+    [422, 'RBAC_UNKNOWN_PERMISSION'],
+    [403, 'FORBIDDEN'],
+  ] as const)('PUT de permisos propaga %i %s con folio', async (status, code) => {
+    const { api } = createTestApi(mockErrorResponse(status, code, { requestId: `req-${code}` }));
+
+    await expect(createRestRbacApi(api).setRolePermissions('role-x', { permissionKeys: [] })).rejects.toMatchObject({
+      status,
+      code,
+      requestId: `req-${code}`,
+    });
+  });
+
   it('PATCH propaga 422 RBAC_SYSTEM_ROLE_IMMUTABLE', async () => {
     const { api } = createTestApi(mockErrorResponse(422, 'RBAC_SYSTEM_ROLE_IMMUTABLE', { requestId: 'req-patch-422' }));
 

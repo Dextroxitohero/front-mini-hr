@@ -1,0 +1,471 @@
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
+import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
+import { notify } from '@/shared/ui/toast';
+import {
+  RbacApiProvider,
+  RolesPage,
+  effectivePermissionsKey,
+  roleKeys,
+  useSetRolePermissions,
+  type AuthorizationContext,
+  type RbacApi,
+} from '..';
+import { RbacApiContext } from '../context/rbac-api-context';
+import {
+  MOCK_EFFECTIVE_PERMISSIONS,
+  MOCK_OTHER_TENANT_ID,
+  MOCK_TENANT_ID,
+  MOCK_TENANT_ROLES,
+  createMockError,
+  createMockRbacApi,
+  type MockRbacApiOptions,
+} from '../mocks';
+
+const ADMIN_ROLE = MOCK_TENANT_ROLES[0]!;
+const SUPERVISOR_ROLE = MOCK_TENANT_ROLES[2]!;
+const PAYROLL_ROLE = MOCK_TENANT_ROLES[3]!;
+const ACTOR_PERMISSIONS = MOCK_EFFECTIVE_PERMISSIONS.tenant_admin;
+const NOT_HELD = 'No posees este permiso: no puedes otorgarlo ni quitarlo.';
+
+function mockApi(options: Partial<MockRbacApiOptions> = {}) {
+  const api = createMockRbacApi({ session: MOCK_SESSIONS.tenantAdmin, ...options });
+  jest.spyOn(api, 'listRoles');
+  jest.spyOn(api, 'getRole');
+  jest.spyOn(api, 'listPermissions');
+  jest.spyOn(api, 'getEffectivePermissions');
+  jest.spyOn(api, 'setRolePermissions');
+  return api;
+}
+
+function withPermissions(api: RbacApi, scope: AuthorizationContext['scope'], permissions: readonly string[]) {
+  jest.spyOn(api, 'getEffectivePermissions').mockResolvedValue({
+    userId: 'u-1',
+    scope,
+    tenantId: scope === 'platform' ? null : MOCK_TENANT_ID,
+    companyIds: [],
+    roles: [],
+    permissions: [...permissions],
+  });
+  return api;
+}
+
+function SessionSwitcher() {
+  const { signIn } = useSession();
+  const other: Session = { ...MOCK_SESSIONS.tenantAdmin, userId: 'otro-admin', tenantId: MOCK_OTHER_TENANT_ID };
+  return (
+    <button type="button" onClick={() => signIn(other)}>
+      Cambiar de tenant
+    </button>
+  );
+}
+
+function renderPage(api: RbacApi, session: Session = MOCK_SESSIONS.tenantAdmin) {
+  const notifyError = jest.fn();
+  const queryClient = createTestQueryClient({ notifyError });
+  return {
+    user: userEvent.setup(),
+    notifyError,
+    ...renderWithQueryClient(
+      <SessionProvider initialSession={session}>
+        <SessionSwitcher />
+        <RbacApiProvider api={api}>
+          <RolesPage />
+        </RbacApiProvider>
+      </SessionProvider>,
+      { queryClient },
+    ),
+  };
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function openPanel(user: User, roleName: string, verb: 'Ver' | 'Editar' = 'Editar') {
+  await user.click(await screen.findByRole('button', { name: `${verb} permisos del rol ${roleName}` }));
+  return screen.getByRole('region', { name: `Permisos del rol «${roleName}»` });
+}
+
+async function openMatrix(user: User, roleName: string, verb: 'Ver' | 'Editar' = 'Editar') {
+  const panel = await openPanel(user, roleName, verb);
+  const table = await within(panel).findByRole('table', { name: `Permisos del rol «${roleName}» por recurso y acción` });
+  return { panel, table };
+}
+
+const box = (container: HTMLElement, key: string) => within(container).getByRole('checkbox', { name: new RegExp(`\\(${key}\\)$`) });
+const saveButton = (panel: HTMLElement) => within(panel).getByRole('button', { name: 'Guardar permisos' });
+const queryPanel = () => screen.queryByRole('region', { name: /^Permisos del rol/ });
+
+let successSpy: jest.SpyInstance;
+beforeEach(() => {
+  successSpy = jest.spyOn(notify, 'success').mockImplementation(() => 'toast');
+});
+
+describe('Matriz de permisos de un rol (FE-05-003)', () => {
+  describe('criterios 1 y 4: matriz recurso × acción accesible', () => {
+    it('recursos como encabezados de fila, acciones como columnas y casillas etiquetadas', async () => {
+      const { user } = renderPage(mockApi());
+      const { panel, table } = await openMatrix(user, 'Supervisor de sede');
+
+      expect(within(panel).getByRole('heading', { name: 'Permisos del rol «Supervisor de sede»' })).toHaveFocus();
+      expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+        'Recurso',
+        'Ver',
+        'Crear',
+        'Editar',
+        'Eliminar',
+      ]);
+      expect(within(table).getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+        'roles',
+        'permissions',
+        'role-assignments',
+        'employees',
+        'profile',
+      ]);
+      expect(within(table).getAllByRole('checkbox')).toHaveLength(8);
+      expect(within(table).getByRole('checkbox', { name: 'Ver roles del tenant (roles:read)' })).toBeChecked();
+      expect(box(table, 'employees:read')).toBeChecked();
+      expect(box(table, 'roles:create')).not.toBeChecked();
+      const permissionsRow = within(table).getByRole('rowheader', { name: 'permissions' }).closest('tr')!;
+      expect(within(permissionsRow).getAllByText('No aplica')).toHaveLength(3);
+    });
+  });
+
+  describe('criterio 2: edición con PUT', () => {
+    it('envía el conjunto completo, invalida lista, detalle y permisos efectivos, y cierra', async () => {
+      const api = mockApi();
+      const { user, queryClient, notifyError } = renderPage(api);
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      const { panel } = await openMatrix(user, 'Nómina');
+
+      await user.click(box(panel, 'roles:read'));
+      await user.click(box(panel, 'permissions:read'));
+      expect(box(panel, 'roles:read')).toBeChecked();
+      await user.click(saveButton(panel));
+
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(api.setRolePermissions).toHaveBeenCalledTimes(1);
+      expect(api.setRolePermissions).toHaveBeenCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['roles:read', 'permissions:read'] });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: roleKeys.lists() });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: roleKeys.detail(PAYROLL_ROLE.id) });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: effectivePermissionsKey });
+      const row = screen.getByText('Nómina').closest('tr')!;
+      await waitFor(() => expect(within(row).getByRole('cell', { name: '2' })).toBeInTheDocument());
+      expect(successSpy).toHaveBeenCalledWith('Permisos actualizados', 'Los permisos de «Nómina» se guardaron.');
+      expect(notifyError).not.toHaveBeenCalled();
+
+      const reopened = await openMatrix(user, 'Nómina');
+      expect(box(reopened.panel, 'roles:read')).toBeChecked();
+    });
+
+    it('sin cambios (también tras deshacerlos) no se envía nada', async () => {
+      const api = mockApi();
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+
+      expect(saveButton(panel)).toBeDisabled();
+      await user.click(box(panel, 'roles:read'));
+      expect(saveButton(panel)).toBeEnabled();
+      await user.click(box(panel, 'roles:read'));
+      expect(saveButton(panel)).toBeDisabled();
+      fireEvent.submit(within(panel).getByRole('form'));
+      expect(api.setRolePermissions).not.toHaveBeenCalled();
+    });
+
+    it('cancelar descarta los cambios sin petición', async () => {
+      const api = mockApi();
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(within(panel).getByRole('button', { name: 'Cancelar' }));
+
+      expect(queryPanel()).not.toBeInTheDocument();
+      expect(api.setRolePermissions).not.toHaveBeenCalled();
+      const reopened = await openMatrix(user, 'Nómina');
+      expect(box(reopened.panel, 'roles:read')).not.toBeChecked();
+    });
+
+    it('un doble envío solo hace un PUT; mientras guarda todo queda deshabilitado', async () => {
+      const api = mockApi({ latencyMs: 50 });
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      const form = within(panel).getByRole('form');
+      act(() => {
+        fireEvent.submit(form);
+        fireEvent.submit(form);
+      });
+
+      expect(await within(panel).findByRole('button', { name: 'Guardando…' })).toBeDisabled();
+      expect(box(panel, 'roles:create')).toBeDisabled();
+      expect(within(panel).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(api.setRolePermissions).toHaveBeenCalledTimes(1);
+    });
+
+    it('si el detalle se refresca con cambios ajenos, se aplican los del usuario sobre los vigentes', async () => {
+      const api = mockApi();
+      const { user, queryClient } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+
+      await api.setRolePermissions(PAYROLL_ROLE.id, { permissionKeys: ['roles:delete'] });
+      await act(() => queryClient.invalidateQueries({ queryKey: roleKeys.detail(PAYROLL_ROLE.id) }));
+      await waitFor(() => expect(box(panel, 'roles:delete')).toBeChecked());
+      expect(box(panel, 'roles:read')).toBeChecked();
+      await user.click(saveButton(panel));
+
+      await waitFor(() =>
+        expect(api.setRolePermissions).toHaveBeenLastCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['roles:delete', 'roles:read'] }),
+      );
+    });
+
+    it('conserva en el envío los permisos fuera del catálogo y avisa', async () => {
+      const api = mockApi({ roles: [{ ...PAYROLL_ROLE, permissionKeys: ['legacy:read'], permissionCount: 1 }] });
+      jest.mocked(api.setRolePermissions).mockResolvedValue(PAYROLL_ROLE);
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+
+      expect(panel).toHaveTextContent('El rol tiene permisos que no están en el catálogo y se conservan al guardar: legacy:read.');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(saveButton(panel));
+      expect(api.setRolePermissions).toHaveBeenCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['legacy:read', 'roles:read'] });
+    });
+  });
+
+  describe('criterio 2: solo lectura', () => {
+    function expectReadOnly(panel: HTMLElement) {
+      for (const checkbox of within(panel).getAllByRole('checkbox')) {
+        expect(checkbox).toBeDisabled();
+      }
+      expect(within(panel).queryByRole('button', { name: 'Guardar permisos' })).not.toBeInTheDocument();
+      expect(panel).toHaveTextContent('Solo lectura.');
+    }
+
+    it('rol system: matriz visible con el motivo, sin edición', async () => {
+      const api = mockApi();
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Administrador', 'Ver');
+
+      expectReadOnly(panel);
+      expect(panel).toHaveTextContent('Los roles de sistema no se pueden editar ni eliminar.');
+      expect(box(panel, 'roles:update')).toBeChecked();
+      await user.click(box(panel, 'roles:update'));
+      expect(api.setRolePermissions).not.toHaveBeenCalled();
+      await user.click(within(panel).getByRole('button', { name: 'Cerrar' }));
+      expect(queryPanel()).not.toBeInTheDocument();
+    });
+
+    it('si el detalle dice system aunque la lista dijera custom, no se edita', async () => {
+      const api = mockApi();
+      jest.mocked(api.getRole).mockResolvedValue({ ...PAYROLL_ROLE, type: 'system' });
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      expectReadOnly(panel);
+    });
+
+    it('rol custom sin roles:update: solo lectura', async () => {
+      const { user } = renderPage(withPermissions(mockApi(), 'tenant', ['roles:read', 'permissions:read']));
+      const { panel } = await openMatrix(user, 'Nómina', 'Ver');
+      expectReadOnly(panel);
+      expect(panel).toHaveTextContent('No tienes permiso para editar los permisos de este rol.');
+    });
+
+    it('plataforma: solo lectura aunque el contexto traiga roles:update (§11.4)', async () => {
+      const api = createMockRbacApi({ session: MOCK_SESSIONS.superadmin });
+      withPermissions(api, 'platform', ['platform-roles:read', 'platform-permissions:read', 'roles:update']);
+      const { user } = renderPage(api, MOCK_SESSIONS.superadmin);
+      const { panel } = await openMatrix(user, 'SuperAdmin', 'Ver');
+      expectReadOnly(panel);
+      expect(within(panel).getAllByRole('checkbox')).toHaveLength(3);
+    });
+
+    it('sin permissions:read no se ofrece la matriz ni se pide el catálogo', async () => {
+      const api = withPermissions(mockApi(), 'tenant', ['roles:read', 'roles:update']);
+      renderPage(api);
+      await screen.findByText('Nómina');
+      expect(screen.queryByRole('button', { name: /permisos del rol/ })).not.toBeInTheDocument();
+      expect(api.listPermissions).not.toHaveBeenCalled();
+    });
+
+    it('useSetRolePermissions con un rol system rechaza sin llamar al adaptador', async () => {
+      const api = mockApi();
+      const QueryWrapper = createQueryWrapper(createTestQueryClient());
+      const { result } = renderHook(() => useSetRolePermissions(), {
+        wrapper: ({ children }) => (
+          <QueryWrapper>
+            <RbacApiContext.Provider value={api}>{children}</RbacApiContext.Provider>
+          </QueryWrapper>
+        ),
+      });
+      await expect(
+        act(() => result.current.mutateAsync({ role: ADMIN_ROLE, permissionKeys: [] })),
+      ).rejects.toMatchObject({ code: 'RBAC_SYSTEM_ROLE_IMMUTABLE', isClientError: true });
+      expect(api.setRolePermissions).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('criterios 3 y 5: sin escalamiento de privilegios', () => {
+    it('los permisos que el actor no posee salen deshabilitados con motivo y no se pueden otorgar', async () => {
+      const api = mockApi();
+      const { user } = renderPage(api);
+      const { panel, table } = await openMatrix(user, 'Nómina');
+
+      for (const key of ['employees:read', 'role-assignments:read', 'profile:read']) {
+        expect(box(table, key)).toBeDisabled();
+        expect(box(table, key)).toHaveAccessibleDescription(NOT_HELD);
+        await user.click(box(table, key));
+        expect(box(table, key)).not.toBeChecked();
+      }
+      for (const key of ACTOR_PERMISSIONS) {
+        expect(box(table, key)).toBeEnabled();
+        expect(box(table, key)).not.toHaveAccessibleDescription(NOT_HELD);
+      }
+      expect(saveButton(panel)).toBeDisabled();
+      expect(api.setRolePermissions).not.toHaveBeenCalled();
+    });
+
+    it('un permiso no poseído que el rol ya tenía se conserva al guardar (no se revoca en silencio)', async () => {
+      const api = mockApi();
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Supervisor de sede');
+
+      expect(box(panel, 'employees:read')).toBeChecked();
+      expect(box(panel, 'employees:read')).toBeDisabled();
+      await user.click(box(panel, 'roles:read'));
+      await user.click(saveButton(panel));
+
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(api.setRolePermissions).toHaveBeenCalledWith(SUPERVISOR_ROLE.id, { permissionKeys: ['employees:read'] });
+    });
+
+    it('permisos efectivos desactualizados: el servidor responde RBAC_PRIVILEGE_ESCALATION y se muestra de forma segura', async () => {
+      // La UI cree que el actor posee employees:read; el servidor (derivado de la sesión) sabe que no.
+      const api = withPermissions(mockApi(), 'tenant', [...ACTOR_PERMISSIONS, 'employees:read']);
+      const { user, notifyError } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      const listCalls = jest.mocked(api.listRoles).mock.calls.length;
+      await user.click(box(panel, 'employees:read'));
+
+      // Tras el rechazo, los permisos efectivos se refrescan con los reales.
+      withPermissions(api, 'tenant', ACTOR_PERMISSIONS);
+      await user.click(saveButton(panel));
+
+      const alert = await within(panel).findByRole('alert');
+      expect(alert).toHaveTextContent('No se pudieron guardar los permisos');
+      expect(alert).toHaveTextContent('No puedes otorgar permisos o roles que no posees.');
+      expect(alert).toHaveTextContent('Folio de soporte:');
+      expect(api.setRolePermissions).toHaveBeenCalledWith(PAYROLL_ROLE.id, { permissionKeys: ['employees:read'] });
+      await waitFor(() => expect(box(panel, 'employees:read')).toBeDisabled());
+      expect(box(panel, 'employees:read')).not.toBeChecked();
+      expect(within(panel).getByRole('alert')).toBeInTheDocument();
+      expect(jest.mocked(api.listRoles).mock.calls.length).toBe(listCalls);
+      expect((await api.getRole(PAYROLL_ROLE.id)).permissionKeys).toEqual([]);
+      expect(successSpy).not.toHaveBeenCalled();
+      expect(notifyError).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [422, 'RBAC_SYSTEM_ROLE_IMMUTABLE', 'Los roles de sistema no se pueden modificar.'],
+      [422, 'RBAC_UNKNOWN_PERMISSION', 'Hay permisos que no existen en el catálogo.'],
+      [403, 'FORBIDDEN', 'No tienes permiso para realizar esta acción.'],
+      [404, 'NOT_FOUND', 'No encontramos lo que buscas.'],
+    ] as const)('%i %s al guardar: error con folio, los cambios se conservan y se puede reintentar', async (status, code, message) => {
+      const api = mockApi();
+      jest.mocked(api.setRolePermissions).mockRejectedValueOnce(createMockError({ status, code, requestId: `req-${code}` }));
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(saveButton(panel));
+
+      const alert = await within(panel).findByRole('alert');
+      expect(alert).toHaveTextContent(message);
+      expect(within(alert).getByText(`req-${code}`)).toBeInTheDocument();
+      expect(box(panel, 'roles:read')).toBeChecked();
+
+      await user.click(saveButton(panel));
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(api.setRolePermissions).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('estados de carga', () => {
+    it('cargando: estado de carga y se puede cerrar', async () => {
+      const { user } = renderPage(mockApi({ latencyMs: 30 }));
+      const panel = await openPanel(user, 'Nómina');
+      expect(within(panel).getByRole('status')).toHaveTextContent('Cargando permisos del rol…');
+      expect(await within(panel).findByRole('table')).toBeInTheDocument();
+    });
+
+    it.each(['getRole', 'listPermissions'] as const)('error en %s: folio y reintento', async (operation) => {
+      const api = mockApi();
+      jest.mocked(api[operation]).mockRejectedValueOnce(createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-500' }));
+      const { user } = renderPage(api);
+      const panel = await openPanel(user, 'Nómina');
+
+      const alert = await within(panel).findByRole('alert');
+      expect(alert).toHaveTextContent('No pudimos cargar los permisos del rol');
+      expect(within(alert).getByText('req-500')).toBeInTheDocument();
+      await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+      expect(await within(panel).findByRole('table')).toBeInTheDocument();
+    });
+
+    it('403 al leer: acceso restringido', async () => {
+      const { user } = renderPage(mockApi({ failures: { listPermissions: { status: 403, code: 'FORBIDDEN' } } }));
+      const panel = await openPanel(user, 'Nómina');
+      expect(await within(panel).findByText('No tienes permiso para ver los permisos de este rol.')).toBeInTheDocument();
+    });
+
+    it('detalle sin permissionKeys (respuesta no conforme): error genérico, nunca una matriz vacía editable', async () => {
+      const api = mockApi();
+      jest.mocked(api.getRole).mockResolvedValue({ ...PAYROLL_ROLE, permissionKeys: undefined });
+      const { user } = renderPage(api);
+      const panel = await openPanel(user, 'Nómina');
+      expect(await within(panel).findByRole('alert')).not.toHaveTextContent('permissionKeys');
+      expect(within(panel).queryByRole('checkbox')).not.toBeInTheDocument();
+    });
+
+    it('catálogo vacío', async () => {
+      const api = mockApi();
+      jest.mocked(api.listPermissions).mockResolvedValue({ items: [] });
+      const { user } = renderPage(api);
+      const panel = await openPanel(user, 'Nómina');
+      expect(await within(panel).findByText('No hay permisos en el catálogo')).toBeInTheDocument();
+      expect(within(panel).getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+    });
+  });
+
+  describe('aislamiento de sesión', () => {
+    it('al cambiar de identidad la matriz con cambios sin guardar se descarta', async () => {
+      const api = mockApi();
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(screen.getByRole('button', { name: 'Cambiar de tenant' }));
+
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      expect(api.setRolePermissions).not.toHaveBeenCalled();
+    });
+
+    it.each(['éxito', 'error'])('un guardado en vuelo (%s) se ignora si cambia la identidad', async (outcome) => {
+      const api = mockApi();
+      let settle = () => {};
+      jest.mocked(api.setRolePermissions).mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () => (outcome === 'éxito' ? resolve(PAYROLL_ROLE) : reject(createMockError({ status: 403, code: 'FORBIDDEN' })));
+          }),
+      );
+      const { user } = renderPage(api);
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(saveButton(panel));
+      await user.click(screen.getByRole('button', { name: 'Cambiar de tenant' }));
+      await act(async () => settle());
+
+      expect(queryPanel()).not.toBeInTheDocument();
+      expect(successSpy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+});

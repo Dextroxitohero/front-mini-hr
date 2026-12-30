@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
@@ -188,6 +188,21 @@ describe('Formulario de rol de tenant (FE-05-002)', () => {
       expect(saving).toBeDisabled();
       expect(within(form).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
       await user.click(saving);
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Nuevo rol' })).not.toBeInTheDocument());
+      expect(api.createRole).toHaveBeenCalledTimes(1);
+    });
+
+    it('un segundo submit con el guardado en curso (p. ej. Enter) no duplica el POST', async () => {
+      const api = mockApi({ latencyMs: 50 });
+      const { user } = renderPage(api);
+      const region = await openCreate(user);
+      const form = within(region).getByRole('form');
+
+      await user.type(nameInput(region), 'Ventas');
+      await user.click(within(region).getByRole('button', { name: 'Crear rol' }));
+      expect(within(region).getByRole('button', { name: 'Guardando…' })).toBeDisabled();
+      fireEvent.submit(form);
+
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Nuevo rol' })).not.toBeInTheDocument());
       expect(api.createRole).toHaveBeenCalledTimes(1);
     });

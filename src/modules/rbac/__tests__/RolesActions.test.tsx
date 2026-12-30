@@ -95,10 +95,15 @@ describe('RolesTable — acciones por fila (FE-05-007)', () => {
       renderPage(mockApi());
 
       const admin = await findRow('Administrador');
-      expect(within(admin).queryByRole('button')).not.toBeInTheDocument();
+      // Única acción posible: ver su matriz de permisos en solo lectura (FE-05-003).
+      expect(within(admin).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+        'Ver permisos del rol Administrador',
+      ]);
       expect(admin).toHaveTextContent('Sin acciones: Los roles de sistema no se pueden editar ni eliminar.');
       const employee = await findRow('Empleado');
-      expect(within(employee).queryByRole('button')).not.toBeInTheDocument();
+      expect(within(employee).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+        'Ver permisos del rol Empleado',
+      ]);
 
       for (const name of ['Nómina', 'Supervisor de sede']) {
         const row = await findRow(name);

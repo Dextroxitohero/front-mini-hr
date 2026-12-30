@@ -54,6 +54,14 @@ describe('API pública de @/modules/rbac', () => {
       rbac.mapRoleServerError,
       rbac.useUpdateRole,
       rbac.useDeleteRole,
+      rbac.useSetRolePermissions,
+      rbac.useRolePermissions,
+      rbac.usePermissionCatalog,
+      rbac.PermissionMatrix,
+      rbac.RolePermissionsPanel,
+      rbac.buildPermissionMatrix,
+      rbac.applyPermissionChanges,
+      rbac.hasSamePermissions,
       rbac.isRoleMutable,
     ]) {
       expect(typeof fn).toBe('function');
