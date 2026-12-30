@@ -1,7 +1,7 @@
 import { buildPage, mockErrorResponse, mockJsonResponse, mockNoContentResponse } from '@/shared/api/testing';
 import { createTestApi } from '@/shared/api/query/testing';
 import { createRestRbacApi, type AuthorizationContext } from '../api';
-import { MOCK_TENANT_ROLES, deriveAuthorizationContext } from '../mocks';
+import { MOCK_ROLE_ASSIGNMENTS, MOCK_TENANT_ROLES, deriveAuthorizationContext } from '../mocks';
 import { MOCK_SESSIONS } from '@/shared/auth';
 
 describe('createRestRbacApi (contrato §11)', () => {
@@ -147,6 +147,51 @@ describe('createRestRbacApi (contrato §11)', () => {
       status: 422,
       code: 'RBAC_SYSTEM_ROLE_IMMUTABLE',
       requestId: 'req-patch-422',
+    });
+  });
+
+  it('GET /role-assignments?membershipId= (FE-05-004)', async () => {
+    const list = { items: [...MOCK_ROLE_ASSIGNMENTS] };
+    const { api, calls } = createTestApi(mockJsonResponse(list));
+
+    await expect(createRestRbacApi(api).listRoleAssignments('m/1&x=2')).resolves.toEqual(list);
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe('/api/v1/role-assignments');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ membershipId: 'm/1&x=2' });
+  });
+
+  it.each([201, 200])('POST /role-assignments: %i es éxito (idempotente) y el cuerpo solo lleva los dos ids', async (status) => {
+    const assignment = MOCK_ROLE_ASSIGNMENTS[0]!;
+    const { api, calls } = createTestApi(mockJsonResponse(assignment, { status }));
+
+    const input = { membershipId: 'm-1', roleId: 'r-1', tenantId: 'otro' };
+    await expect(createRestRbacApi(api).createRoleAssignment(input)).resolves.toEqual(assignment);
+    expect(calls[0]!.url).toBe('https://gw.test/api/v1/role-assignments');
+    expect(calls[0]!.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ membershipId: 'm-1', roleId: 'r-1' });
+  });
+
+  it('DELETE /role-assignments/{membershipId}/{roleId} → 204 y codifica ambos ids', async () => {
+    const { api, calls } = createTestApi(mockNoContentResponse());
+
+    await expect(createRestRbacApi(api).deleteRoleAssignment({ membershipId: 'm/1', roleId: 'r?1' })).resolves.toBeUndefined();
+    expect(calls[0]!.url).toBe('https://gw.test/api/v1/role-assignments/m%2F1/r%3F1');
+    expect(calls[0]!.init.method).toBe('DELETE');
+  });
+
+  it.each([
+    ['createRoleAssignment', 422, 'RBAC_PRIVILEGE_ESCALATION'],
+    ['createRoleAssignment', 422, 'RBAC_SCOPE_MISMATCH'],
+    ['createRoleAssignment', 404, 'NOT_FOUND'],
+    ['deleteRoleAssignment', 409, 'RBAC_LAST_ADMIN'],
+    ['deleteRoleAssignment', 404, 'NOT_FOUND'],
+  ] as const)('%s propaga %i %s con folio', async (operation, status, code) => {
+    const { api } = createTestApi(mockErrorResponse(status, code, { requestId: `req-${code}` }));
+
+    await expect(createRestRbacApi(api)[operation]({ membershipId: 'm-1', roleId: 'r-1' })).rejects.toMatchObject({
+      status,
+      code,
+      requestId: `req-${code}`,
     });
   });
 });

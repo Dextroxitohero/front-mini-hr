@@ -52,7 +52,7 @@ describe('RolesPage', () => {
       'Administra el tenant: usuarios, roles y configuración.',
       'Sistema (protegido: no se puede editar ni eliminar)',
       'Tenant',
-      '7',
+      '9',
       'Ver permisos',
       'ProtegidoSin acciones: Los roles de sistema no se pueden editar ni eliminar.',
     ]);

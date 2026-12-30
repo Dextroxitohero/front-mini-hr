@@ -52,11 +52,12 @@ describe('applyPermissionChanges', () => {
   });
 });
 
-it('findRejectedKeys solo devuelve claves enviadas, sea cual sea el campo del detalle', () => {
+it('findRejectedKeys lee `key` de cada detalle (§11.4) y solo devuelve claves enviadas', () => {
   const details = [
-    { field: 'permissionKeys', issue: 'old:read' },
-    { field: 'old:write', issue: 'unknown' },
-    { field: 'permissionKeys', issue: 'no:enviada' },
+    { field: 'permissionKeys', issue: 'unknown_permission', key: 'old:read' },
+    { field: 'permissionKeys', issue: 'unknown_permission', key: 'old:write' },
+    { field: 'permissionKeys', issue: 'unknown_permission', key: 'no:enviada' },
+    { field: 'permissionKeys', issue: 'a:read' },
   ];
   expect(findRejectedKeys(details, ['a:read', 'old:read', 'old:write'])).toEqual(['old:read', 'old:write']);
   expect(findRejectedKeys([], ['a:read'])).toEqual([]);

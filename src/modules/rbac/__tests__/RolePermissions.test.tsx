@@ -122,7 +122,7 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
         'employees',
         'profile',
       ]);
-      expect(within(table).getAllByRole('checkbox')).toHaveLength(8);
+      expect(within(table).getAllByRole('checkbox')).toHaveLength(10);
       expect(within(table).getByRole('checkbox', { name: 'Ver roles del tenant (roles:read)' })).toBeChecked();
       expect(box(table, 'employees:read')).toBeChecked();
       expect(box(table, 'roles:create')).not.toBeChecked();
@@ -455,7 +455,7 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       const { user } = renderPage(api);
       const { panel, table } = await openMatrix(user, 'Nómina');
 
-      for (const key of ['employees:read', 'role-assignments:read', 'profile:read']) {
+      for (const key of ['employees:read', 'profile:read']) {
         expect(box(table, key)).toBeDisabled();
         expect(box(table, key)).toHaveAccessibleDescription(NOT_HELD);
         await user.click(box(table, key));

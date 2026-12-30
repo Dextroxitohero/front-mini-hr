@@ -14,6 +14,9 @@ describe('API pública de @/modules/rbac', () => {
       rolesCreate: 'roles:create',
       rolesUpdate: 'roles:update',
       rolesDelete: 'roles:delete',
+      roleAssignmentsRead: 'role-assignments:read',
+      roleAssignmentsCreate: 'role-assignments:create',
+      roleAssignmentsDelete: 'role-assignments:delete',
     });
     expect(rbac.rolesReadPermission('tenant')).toBe('roles:read');
     expect(rbac.rolesReadPermission('self')).toBe('roles:read');
@@ -27,6 +30,10 @@ describe('API pública de @/modules/rbac', () => {
     expect(rbac.rolesDeletePermission('platform')).toBeNull();
     expect(rbac.rolesCreatePermission('tenant')).toBe('roles:create');
     expect(rbac.rolesCreatePermission('platform')).toBeNull();
+    for (const permission of [rbac.roleAssignmentsReadPermission, rbac.roleAssignmentsCreatePermission, rbac.roleAssignmentsDeletePermission]) {
+      expect(permission('tenant')).toMatch(/^role-assignments:/);
+      expect(permission('platform')).toBeNull();
+    }
     expect(rbac.ROLE_NAME_MAX_LENGTH).toBe(80);
     expect(rbac.ROLE_DESCRIPTION_MAX_LENGTH).toBe(500);
     expect(rbac.SYSTEM_ROLE_IMMUTABLE_MESSAGE).toBe('Los roles de sistema no se pueden editar ni eliminar.');
@@ -63,6 +70,12 @@ describe('API pública de @/modules/rbac', () => {
       rbac.applyPermissionChanges,
       rbac.hasSamePermissions,
       rbac.isRoleMutable,
+      rbac.MembershipRolesPanel,
+      rbac.MembershipRolesSection,
+      rbac.useMembershipOptions,
+      rbac.useRoleAssignments,
+      rbac.useAssignRole,
+      rbac.useRevokeRole,
     ]) {
       expect(typeof fn).toBe('function');
     }
