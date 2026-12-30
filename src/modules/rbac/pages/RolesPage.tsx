@@ -1,23 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { toApiError } from '@/shared/api/query';
+import { Can, usePermission } from '@/shared/auth';
 import { Button } from '@/shared/ui/components/button';
 import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
-import {
-  permissionsReadPermission,
-  roleAssignmentsReadPermission,
-  rolesCreatePermission,
-  rolesDeletePermission,
-  rolesReadPermission,
-  rolesUpdatePermission,
-  type PermissionKey,
-  type Role,
-} from '../api/types';
+import type { Role } from '../api/types';
 import { MembershipRolesSection } from '../components/MembershipRolesSection';
 import { RoleForm } from '../components/RoleForm';
 import { RolePermissionsPanel } from '../components/RolePermissionsPanel';
 import { useMembershipOptions } from '../context/membership-options-context';
 import { useEffectivePermissions } from '../hooks/useEffectivePermissions';
+import { useRbacPermissionKeys } from '../hooks/useRbacPermissionKeys';
 import { isRoleMutable } from '../hooks/useRoleMutations';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
 import { RolesTable } from './RolesTable';
@@ -39,7 +32,13 @@ export function RolesPage() {
   const identity = useSessionIdentity();
   const memberships = useMembershipOptions();
   const [openForm, setOpenForm] = useState<{ identity: string; target: FormTarget } | null>(null);
-  const has = (permission: PermissionKey | null) => permission !== null && effective.can(permission);
+  const keys = useRbacPermissionKeys();
+  const canReadRoles = usePermission(keys.rolesRead);
+  const canCreate = usePermission(keys.rolesCreate);
+  const canEdit = usePermission(keys.rolesUpdate);
+  const canDelete = usePermission(keys.rolesDelete);
+  // La matriz necesita el catálogo (`GET /permissions`): sin su permiso de lectura no se ofrece.
+  const canViewPermissions = usePermission(keys.permissionsRead);
 
   // Aislamiento de sesión: un formulario abierto con otra identidad se descarta.
   const target = openForm && openForm.identity === identity ? openForm.target : null;
@@ -70,14 +69,9 @@ export function RolesPage() {
         onRetry={() => void effective.refetch()}
       />
     );
-  } else if (!effective.can(rolesReadPermission(effective.data.scope))) {
+  } else if (!canReadRoles) {
     content = <AccessDeniedState description="No tienes permiso para ver los roles." />;
   } else {
-    const scope = effective.data.scope;
-    const canCreate = has(rolesCreatePermission(scope));
-    const canEdit = has(rolesUpdatePermission(scope));
-    // La matriz necesita el catálogo (`GET /permissions`): sin su permiso de lectura no se ofrece.
-    const canViewPermissions = has(permissionsReadPermission(scope));
     // Sin el permiso correspondiente el formulario no está disponible (criterio 3).
     form =
       target?.mode === 'create' && canCreate ? (
@@ -94,12 +88,14 @@ export function RolesPage() {
           onClose={close}
         />
       ) : null;
-    if (canCreate && target?.mode !== 'create') {
+    if (target?.mode !== 'create') {
       headerAction = (
-        <Button type="button" onClick={() => open({ mode: 'create' })}>
-          <Plus aria-hidden="true" />
-          Nuevo rol
-        </Button>
+        <Can permission={keys.rolesCreate}>
+          <Button type="button" onClick={() => open({ mode: 'create' })}>
+            <Plus aria-hidden="true" />
+            Nuevo rol
+          </Button>
+        </Can>
       );
     }
     content = (
@@ -107,12 +103,14 @@ export function RolesPage() {
         {form}
         <RolesTable
           canEdit={canEdit}
-          canDelete={has(rolesDeletePermission(scope))}
+          canDelete={canDelete}
           onEditRole={(role) => open({ mode: 'edit', role })}
           onViewPermissions={canViewPermissions ? openPermissions : undefined}
         />
-        {memberships.length > 0 && has(roleAssignmentsReadPermission(scope)) ? (
-          <MembershipRolesSection key={identity} memberships={memberships} />
+        {memberships.length > 0 ? (
+          <Can permission={keys.roleAssignmentsRead}>
+            <MembershipRolesSection key={identity} memberships={memberships} />
+          </Can>
         ) : null}
       </>
     );

@@ -3,6 +3,7 @@ export { RbacApiProvider, type RbacApiProviderProps } from './context/RbacApiPro
 export { useRbacApi } from './context/rbac-api-context';
 export { useMembershipOptions, type MembershipOption } from './context/membership-options-context';
 export { useEffectivePermissions } from './hooks/useEffectivePermissions';
+export { useRbacPermissionKeys } from './hooks/useRbacPermissionKeys';
 export { ROLES_PAGE_SIZE, useRolesList, type RolesListFilters } from './hooks/useRolesList';
 export {
   SYSTEM_ROLE_IMMUTABLE_MESSAGE,

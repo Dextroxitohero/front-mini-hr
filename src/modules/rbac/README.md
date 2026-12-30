@@ -12,7 +12,7 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | `api/data-source.ts` | `RBAC_DATA_SOURCE` (`'mock'` por defecto) y latencia del mock. |
 | `mocks/` | `createMockRbacApi` (backend en memoria) y fixtures tipados, incluidos envelopes de error. |
 | `context/` | `RbacApiProvider` / `useRbacApi`: inyección del adaptador; `mock-availability.ts`: puerta de build del mock. |
-| `hooks/` | `useEffectivePermissions` (`GET /permissions/effective`), `useRolesList` (`GET /roles`, cursor §6), `useCreateRole`, `useUpdateRole`/`useDeleteRole` (mutaciones; editar/eliminar rechazan roles `system` sin llamar al adaptador). |
+| `hooks/` | `useEffectivePermissions` (consulta `GET /permissions/effective`, para carga y error), `useRbacPermissionKeys` (claves del ámbito activo), `useRolesList` (`GET /roles`, cursor §6), `useCreateRole`, `useUpdateRole`/`useDeleteRole` (mutaciones; editar/eliminar rechazan roles `system` sin llamar al adaptador). |
 | `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `RolesRoute` (entrada de ruta). |
 | `components/RoleForm.tsx`, `components/role-form-validation.ts` | Formulario crear/editar (FE-05-002) con `FormField`; validación de cliente y mapeo de errores del servidor a campos. |
 
@@ -20,6 +20,39 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
 `RequireAccess`. Dentro, la tabla exige el permiso de lectura de roles **del ámbito del contexto**
 (§11.2, ADR-008: claves únicas por ámbito): `roles:read` en tenant y `platform-roles:read` en plataforma
 (`rolesReadPermission(scope)`).
+
+## Permisos en la UI: `usePermission` y `<Can>` (FE-05-005)
+
+**Solo UX, no es seguridad.** Ocultan o deshabilitan acciones que el backend rechazaría; la autorización real la hace el
+backend en cada petición. Ningún dato sensible se protege solo con `<Can>`: si no debe verse, el backend no debe enviarlo.
+
+Viven en `@/shared/auth` y son la única comprobación de permisos de acciones del módulo:
+
+```tsx
+const canEdit = usePermission('roles:update');
+const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }); // por defecto 'all'
+
+// Sin permiso: ausente (o `fallback`).
+<Can permission="roles:create"><Button>Nuevo rol</Button></Can>
+// Sin permiso: deshabilitado con motivo visible y accesible.
+<Can permission="roles:delete" whenDenied="disable" reason="No tienes permiso para eliminar roles.">
+  <Button>Eliminar</Button>
+</Can>
+```
+
+- **Fuente**: la consulta `GET /permissions/effective` que indica `RbacApiProvider` (`effectivePermissionsQuery`), con el
+  mismo adaptador y la misma puerta de build que el resto del módulo. Fuera de ese provider todo se deniega. Se lee de la
+  caché, no de una copia en contexto: tras invalidarla, todos los componentes ven lo mismo en el mismo render.
+- **Fail-closed**: cargando, con error (también si falla una recarga con datos previos), sin claves o con clave `null` →
+  sin permiso.
+- **Ámbito** (ADR-008): `platform-*` solo cuenta en plataforma y el resto solo fuera de ella, aunque la respuesta trajera
+  otra cosa. `useRbacPermissionKeys()` da la clave del ámbito activo, o `null` si §11 no la define.
+- **Sesión**: la identidad forma parte de la key de la consulta; al cambiarla se vuelve a «sin permiso» hasta la nueva
+  respuesta.
+- `whenDenied="disable"` exige un control que aplique `disabled`; para enlaces usa la variante por defecto. Ninguna
+  pantalla la usa todavía: las ya aprobadas ocultan la acción.
+- No cubren la regla 6 (escalamiento): `PermissionMatrix` y `missingPermissions` comparan las claves de un rol con las del
+  actor; es una regla sobre los datos del rol, no sobre si se ofrece una acción.
 
 ## Acciones por fila (FE-05-007)
 

@@ -2,21 +2,15 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { UserMinus } from 'lucide-react';
 import type { ApiError } from '@/shared/api';
 import { toApiError } from '@/shared/api/query';
+import { Can, usePermission } from '@/shared/auth';
 import { Button } from '@/shared/ui/components/button';
 import { Label } from '@/shared/ui/components/label';
 import { ConfirmDialog } from '@/shared/ui/confirm';
 import { AccessDeniedState, EmptyState, ErrorState, LoadingState } from '@/shared/ui/states';
 import { notify } from '@/shared/ui/toast';
-import {
-  roleAssignmentsCreatePermission,
-  roleAssignmentsDeletePermission,
-  roleAssignmentsReadPermission,
-  rolesReadPermission,
-  type AuthorizationContext,
-  type PermissionKey,
-  type Role,
-} from '../api/types';
+import type { AuthorizationContext, PermissionKey, Role } from '../api/types';
 import { useEffectivePermissions } from '../hooks/useEffectivePermissions';
+import { useRbacPermissionKeys } from '../hooks/useRbacPermissionKeys';
 import { useAssignRole, useRevokeRole, useRoleAssignments } from '../hooks/useRoleAssignments';
 import { useRolePermissions } from '../hooks/useRolePermissions';
 import { useRolesList } from '../hooks/useRolesList';
@@ -39,6 +33,7 @@ export interface MembershipRolesPanelProps {
  */
 export function MembershipRolesPanel({ membershipId, membershipLabel }: MembershipRolesPanelProps) {
   const effective = useEffectivePermissions();
+  const canRead = usePermission(useRbacPermissionKeys().roleAssignmentsRead);
   const identity = useSessionIdentity();
 
   if (effective.isPending) {
@@ -55,8 +50,7 @@ export function MembershipRolesPanel({ membershipId, membershipLabel }: Membersh
       />
     );
   }
-  const readPermission = roleAssignmentsReadPermission(effective.data.scope);
-  if (readPermission === null || !effective.can(readPermission)) {
+  if (!canRead) {
     return <AccessDeniedState description="No tienes permiso para ver los roles de esta membresía." />;
   }
   return (
@@ -75,10 +69,9 @@ interface MembershipRolesProps extends MembershipRolesPanelProps {
 }
 
 function MembershipRoles({ membershipId, membershipLabel, context }: MembershipRolesProps) {
-  const has = (permission: PermissionKey | null) => permission !== null && context.permissions.includes(permission);
-  const canReadRoles = has(rolesReadPermission(context.scope));
-  const canAssign = has(roleAssignmentsCreatePermission(context.scope));
-  const canRevoke = has(roleAssignmentsDeletePermission(context.scope));
+  const keys = useRbacPermissionKeys();
+  const canReadRoles = usePermission(keys.rolesRead);
+  const canRevoke = usePermission(keys.roleAssignmentsDelete);
 
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -154,20 +147,25 @@ function MembershipRoles({ membershipId, membershipLabel, context }: MembershipR
             ))}
           </ul>
         )}
-        {canAssign && canReadRoles ? (
-          <AssignRoleForm
-            membershipId={membershipId}
-            membershipLabel={membershipLabel}
-            options={listAssignableRoles(rolesList.roles, items, context)}
-            rolesList={rolesList}
-            actorPermissions={context.permissions}
-            onStart={() => setFailure(null)}
-            onAssigned={() => headingRef.current?.focus()}
-            onFailed={(roleName, error) => setFailure({ title: `No se pudo asignar «${roleName}»`, error })}
-          />
-        ) : canAssign ? (
-          <p className="text-sm text-muted-foreground">Para asignar roles necesitas también permiso para ver los roles.</p>
-        ) : null}
+        <Can permission={keys.roleAssignmentsCreate}>
+          <Can
+            permission={keys.rolesRead}
+            fallback={
+              <p className="text-sm text-muted-foreground">Para asignar roles necesitas también permiso para ver los roles.</p>
+            }
+          >
+            <AssignRoleForm
+              membershipId={membershipId}
+              membershipLabel={membershipLabel}
+              options={listAssignableRoles(rolesList.roles, items, context)}
+              rolesList={rolesList}
+              actorPermissions={context.permissions}
+              onStart={() => setFailure(null)}
+              onAssigned={() => headingRef.current?.focus()}
+              onFailed={(roleName, error) => setFailure({ title: `No se pudo asignar «${roleName}»`, error })}
+            />
+          </Can>
+        </Can>
       </>
     );
   } else if (assignments.isError) {

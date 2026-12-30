@@ -4,6 +4,7 @@
  * OpenAPI generado (D-API-5) se sustituirán por los generados manteniendo los mismos nombres.
  */
 import type { IsoInstant, OpaqueId, PaginationParams } from '@/shared/api';
+import type { PermissionKey } from '@/shared/auth';
 
 /** Ámbito de un permiso del catálogo (§11.1). */
 export type PermissionScope = 'platform' | 'tenant' | 'company' | 'self';
@@ -18,7 +19,7 @@ export type RoleType = 'system' | 'custom';
 export type AuthorizationScope = 'platform' | 'tenant' | 'self';
 
 /** Clave `recurso:acción` (p. ej. `roles:read`). El catálogo real lo publica el backend. */
-export type PermissionKey = string;
+export type { PermissionKey };
 
 export interface Permission {
   key: PermissionKey;
