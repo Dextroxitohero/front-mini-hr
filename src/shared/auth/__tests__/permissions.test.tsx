@@ -400,6 +400,8 @@ describe('tabla de estados de permissions.ts (FE-05-005-FIX3)', () => {
   type Result = ReturnType<Table['mount']>;
   const fetchStatus = (queryClient: QueryClient) => queryClient.getQueryState(KEY)?.fetchStatus;
   const offline = () => act(async () => onlineManager.setOnline(false));
+  /** TanStack avisa en un `setTimeout(0)`: sin esto un aviso atrasado repintaría y taparía la falta de otro. */
+  const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 5)));
   const online = () => act(async () => onlineManager.setOnline(true));
 
   it.each<[string, 'conceder' | 'denegar', EffectivePermissions['status'], (t: Table) => Result | Promise<Result>]>([
@@ -473,9 +475,25 @@ describe('tabla de estados de permissions.ts (FE-05-005-FIX3)', () => {
         const result = t.mountConfirmed();
         await offline();
         await t.refetch();
+        await flush();
         expect(fetchStatus(t.queryClient)).toBe('paused');
         expect(result.current.can).toBe(true);
         await t.invalidate();
+        await waitFor(() => expect(result.current.can).toBe(false));
+        return result;
+      },
+    ],
+    [
+      '5: en pausa y después solo marcada como invalidada',
+      'denegar',
+      'pending',
+      async (t) => {
+        const result = t.mountConfirmed();
+        await offline();
+        await t.refetch();
+        await flush();
+        // Sin otra petición `useQuery` no cambia de resultado: solo la suscripción a la caché avisa.
+        await act(async () => void t.queryClient.invalidateQueries({ queryKey: KEY, refetchType: 'none' }));
         await waitFor(() => expect(result.current.can).toBe(false));
         return result;
       },
@@ -570,7 +588,7 @@ describe('tabla de estados de permissions.ts (FE-05-005-FIX3)', () => {
   ])('fila %s → %s', async (_row, outcome, status, arrange) => {
     const result = await arrange(table());
     // Deja llegar cualquier notificación pendiente antes de afirmar.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    await flush();
     expect(result.current).toEqual({ can: outcome === 'conceder', status });
   });
 
@@ -597,7 +615,7 @@ describe('tabla de estados de permissions.ts (FE-05-005-FIX3)', () => {
       await (invalidated ? t.invalidate() : t.refetch());
       await t.fail(0);
       await waitFor(() => expect(fetchStatus(t.queryClient)).toBe('paused'));
-      await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+      await flush();
       expect(result.current.can).toBe(!invalidated);
       act(() => focusManager.setFocused(undefined));
     }
