@@ -107,7 +107,9 @@ describe('Formulario de rol de tenant (FE-05-002)', () => {
       const form = await openCreate(user);
 
       if (name) {
-        await user.type(nameInput(form), name);
+        // Pegado, no tecleado: 81 pulsaciones rozan el timeout de Jest con la máquina cargada.
+        await user.click(nameInput(form));
+        await user.paste(name);
       }
       await user.click(within(form).getByRole('button', { name: 'Crear rol' }));
 
