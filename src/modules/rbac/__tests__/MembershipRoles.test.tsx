@@ -288,6 +288,51 @@ describe('Roles de una membresía (FE-05-004)', () => {
     });
   });
 
+  describe('foco al cerrar el diálogo de revocar (FE-05-004-FIX)', () => {
+    const dialogClosed = () => waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const revokeAdminButton = () => screen.getByRole('button', { name: 'Revocar rol Administrador' });
+
+    it.each(['Cancelar', 'Escape'])('%s lo devuelve al botón que lo abrió', async (how) => {
+      const { user } = renderPanel(mockApi(), ADMIN_MEMBERSHIP);
+      const dialog = await openRevoke(user, 'Administrador');
+      if (how === 'Escape') {
+        await user.keyboard('{Escape}');
+      } else {
+        await user.click(within(dialog).getByRole('button', { name: how }));
+      }
+
+      await dialogClosed();
+      await waitFor(() => expect(revokeAdminButton()).toHaveFocus());
+    });
+
+    it('RBAC_LAST_ADMIN: vuelve al botón que lo abrió', async () => {
+      const { user } = renderPanel(mockApi(), ADMIN_MEMBERSHIP);
+      const dialog = await openRevoke(user, 'Administrador');
+      await user.click(within(dialog).getByRole('button', { name: 'Revocar' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo revocar «Administrador»');
+      await dialogClosed();
+      await waitFor(() => expect(revokeAdminButton()).toHaveFocus());
+    });
+
+    it('NOT_FOUND: si al refrescar desaparece el botón que ya tenía el foco, pasa al título', async () => {
+      const api = mockApi();
+      const { user } = renderPanel(api, ADMIN_MEMBERSHIP);
+      const dialog = await openRevoke(user, 'Administrador');
+      let finishRefresh!: (value: Awaited<ReturnType<RbacApi['listRoleAssignments']>>) => void;
+      jest.mocked(api.listRoleAssignments).mockReturnValueOnce(new Promise((resolve) => (finishRefresh = resolve)));
+      jest.mocked(api.deleteRoleAssignment).mockRejectedValueOnce(createMockError({ status: 404, code: 'NOT_FOUND' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Revocar' }));
+
+      await dialogClosed();
+      await waitFor(() => expect(revokeAdminButton()).toHaveFocus());
+      await act(async () => finishRefresh({ items: [] }));
+
+      await waitFor(() => expect(screen.getByRole('heading', { name: `Roles de ${LABEL}` })).toHaveFocus());
+      expect(screen.queryByRole('button', { name: 'Revocar rol Administrador' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('permisos', () => {
     it('solo lectura: ve los roles sin asignar ni revocar', async () => {
       renderPanel(withPermissions(mockApi(), 'tenant', ['roles:read', 'role-assignments:read']), ADMIN_MEMBERSHIP);

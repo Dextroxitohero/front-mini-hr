@@ -305,6 +305,43 @@ describe('RolesTable — acciones por fila (FE-05-007)', () => {
       expect(await findRow(roleName)).toBeInTheDocument();
     });
 
+    describe('foco al cerrar el diálogo (FE-05-004-FIX)', () => {
+      const dialogClosed = () => waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+      it.each(['Cancelar', 'Escape'])('%s lo devuelve al botón que lo abrió', async (how) => {
+        const { user } = renderPage(mockApi());
+        const dialog = await openDeleteDialog(user, 'Nómina');
+        if (how === 'Escape') {
+          await user.keyboard('{Escape}');
+        } else {
+          await user.click(within(dialog).getByRole('button', { name: how }));
+        }
+
+        await dialogClosed();
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar rol Nómina' })).toHaveFocus());
+      });
+
+      it('error del servidor: vuelve al botón que lo abrió', async () => {
+        const { user } = renderPage(mockApi());
+        const dialog = await openDeleteDialog(user, 'Supervisor de sede');
+        await user.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('El rol tiene asignaciones activas.');
+        await dialogClosed();
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar rol Supervisor de sede' })).toHaveFocus());
+      });
+
+      it('éxito: pasa a la lista de roles, también si queda vacía', async () => {
+        const { user } = renderPage(mockApi({ roles: [PAYROLL_ROLE] }));
+        const dialog = await openDeleteDialog(user, 'Nómina');
+        await user.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+
+        await dialogClosed();
+        await waitFor(() => expect(screen.getByRole('group', { name: 'Lista de roles' })).toHaveFocus());
+        expect(screen.getByText('No hay roles para mostrar')).toBeInTheDocument();
+      });
+    });
+
     it('un nuevo intento limpia el error anterior al tener éxito', async () => {
       const api = mockApi();
       const { user } = renderPage(api);
