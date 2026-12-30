@@ -57,7 +57,7 @@ export interface MockRbacApiOptions {
   latencyMs?: number;
   /**
    * Roles iniciales (por defecto `MOCK_ROLES`); `[]` simula un tenant sin roles. Se copian: las
-   * mutaciones (`updateRole`, `deleteRole`) cambian solo el estado de esta instancia.
+   * mutaciones (`updateRole`, `setRolePermissions`, `deleteRole`) cambian solo el estado de esta instancia.
    */
   roles?: readonly Role[];
   /** Asignaciones activas (por defecto `MOCK_ROLE_ASSIGNMENTS`); un rol asignado no se elimina (409). */
@@ -210,15 +210,18 @@ export function createMockRbacApi({
     }
   }
 
-  /**
-   * Rol mutable del ámbito del actor. Uno de otro tenant (o de otro ámbito) responde `404 NOT_FOUND`,
-   * sin revelar que existe. Un rol `system` responde `422 RBAC_SYSTEM_ROLE_IMMUTABLE` (regla 4).
-   */
-  function findMutableRole(context: AuthorizationContext, roleId: string): Role {
+  /** Rol del ámbito del actor. Uno de otro tenant (o ámbito) responde `404 NOT_FOUND`, sin revelar que existe. */
+  function findVisibleRole(context: AuthorizationContext, roleId: string): Role {
     const role = roles.find((candidate) => candidate.id === roleId);
     if (!role || !isVisibleIn(context, role)) {
       throw createMockError({ status: 404, code: 'NOT_FOUND' });
     }
+    return role;
+  }
+
+  /** Como `findVisibleRole`, pero un rol `system` responde `422 RBAC_SYSTEM_ROLE_IMMUTABLE` (regla 4). */
+  function findMutableRole(context: AuthorizationContext, roleId: string): Role {
+    const role = findVisibleRole(context, roleId);
     if (role.type === 'system') {
       throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_SYSTEM_ROLE_IMMUTABLE, code: 'RBAC_SYSTEM_ROLE_IMMUTABLE' });
     }
@@ -270,6 +273,13 @@ export function createMockRbacApi({
       const nextOffset = offset + limit;
       const hasMore = nextOffset < visible.length;
       return { items, page: { limit, nextCursor: hasMore ? `${CURSOR_PREFIX}${nextOffset}` : null, hasMore } };
+    },
+
+    async getRole(roleId, options = {}) {
+      const context = await begin('getRole', options);
+      requirePermission(context, rolesReadPermission(context.scope));
+      const role = findVisibleRole(context, roleId);
+      return { ...role, permissionKeys: [...(role.permissionKeys ?? [])] };
     },
 
     async createRole(input, options = {}) {
@@ -329,6 +339,47 @@ export function createMockRbacApi({
       };
       roles = roles.map((candidate) => (candidate.id === role.id ? updated : candidate));
       return { ...updated };
+    },
+
+    async setRolePermissions(roleId, input, options = {}) {
+      const context = await begin('setRolePermissions', options);
+      requirePermission(context, rolesUpdatePermission(context.scope));
+      const role = findMutableRole(context, roleId);
+
+      // §11.4: `permissionKeys` es obligatorio en PUT y es un array de strings; los duplicados se ignoran.
+      const requested: unknown = input.permissionKeys;
+      if (!Array.isArray(requested) || requested.some((key) => typeof key !== 'string')) {
+        const issue = requested === undefined ? 'required' : 'invalid_type';
+        throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details: [{ field: 'permissionKeys', issue }] });
+      }
+      const next = [...new Set(input.permissionKeys)];
+      const current = new Set(role.permissionKeys ?? []);
+
+      const unknown = next.filter((key) => !MOCK_PERMISSIONS.some((permission) => permission.key === key));
+      if (unknown.length > 0) {
+        throw createMockError({
+          status: RBAC_ERROR_STATUS.RBAC_UNKNOWN_PERMISSION,
+          code: 'RBAC_UNKNOWN_PERMISSION',
+          details: unknown.map((key) => ({ field: 'permissionKeys', issue: key })),
+        });
+      }
+      // Regla 6: «otorgar» = añadir una clave que el rol no tenía. Conservar una que ya tenía no escala
+      // privilegios (el PUT es reemplazo total y debe reenviarla). Las de plataforma nunca caben en un rol de tenant.
+      if (next.some((key) => key.startsWith('platform-') || (!current.has(key) && !context.permissions.includes(key)))) {
+        throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_PRIVILEGE_ESCALATION, code: 'RBAC_PRIVILEGE_ESCALATION' });
+      }
+
+      if (next.length === current.size && next.every((key) => current.has(key))) {
+        return { ...role, permissionKeys: next };
+      }
+      const updated: Role = {
+        ...role,
+        permissionKeys: next,
+        permissionCount: next.length,
+        updatedAt: new Date().toISOString(),
+      };
+      roles = roles.map((candidate) => (candidate.id === role.id ? updated : candidate));
+      return { ...updated, permissionKeys: [...next] };
     },
 
     async deleteRole(roleId, options = {}) {

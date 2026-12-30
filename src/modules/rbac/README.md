@@ -1,6 +1,6 @@
 # `src/modules/rbac` — 05-rbac (frontend)
 
-Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007) y formulario de creación/edición de rol de tenant (FE-05-002). Contrato: `contracts/API.md` §11 (**`propuesto`**).
+Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002) y matriz de permisos (FE-05-003). Contrato: `contracts/API.md` §11 (**`propuesto`**).
 Toda la autorización de la UI es **solo UX**: el backend valida cada petición (spec regla 1).
 
 ## Estructura
@@ -8,7 +8,7 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | Ruta | Contenido |
 |---|---|
 | `api/types.ts` | Tipos §11.1 (`Role`, `Permission`, `AuthorizationContext`, …) y códigos `RBAC_*` (§11.3). |
-| `api/rbac-api.ts` | Interfaz `RbacApi` + `createRestRbacApi(client)` (real, cliente REST de `@/shared/api`): `GET`/`POST /roles`, `PATCH`/`DELETE /roles/{roleId}`, permisos. |
+| `api/rbac-api.ts` | Interfaz `RbacApi` + `createRestRbacApi(client)` (real, cliente REST de `@/shared/api`): `GET`/`POST /roles`, `GET`/`PATCH`/`DELETE /roles/{roleId}`, `PUT /roles/{roleId}/permissions`, permisos. |
 | `api/data-source.ts` | `RBAC_DATA_SOURCE` (`'mock'` por defecto) y latencia del mock. |
 | `mocks/` | `createMockRbacApi` (backend en memoria) y fixtures tipados, incluidos envelopes de error. |
 | `context/` | `RbacApiProvider` / `useRbacApi`: inyección del adaptador; `mock-availability.ts`: puerta de build del mock. |
@@ -33,6 +33,22 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
   (Las mutaciones de crear/editar del formulario no usan toast de error: lo muestran en el campo o con folio.)
 - Editar abre el formulario de FE-05-002 (ver abajo).
 
+## Matriz de permisos (FE-05-003)
+
+- Columna **Permisos** («Ver»/«Editar permisos») si el actor puede leer el catálogo (`permissionsReadPermission(scope)`).
+  Abre `RolePermissionsPanel`: `GET /roles/{roleId}` + `GET /permissions` → `PermissionMatrix` (recursos como filas,
+  acciones como columnas, una casilla etiquetada por permiso, «No aplica» si la acción no existe para el recurso).
+- **Edición** solo en roles `custom` con `roles:update`. Roles `system` y ámbito plataforma: solo lectura (§11.4).
+- **Sin escalamiento** (regla 6): los permisos que el actor no posee salen deshabilitados con motivo accesible; no se
+  pueden otorgar ni quitar desde la UI. El backend sigue validando: `RBAC_PRIVILEGE_ESCALATION` → `ErrorState` con
+  folio, sin cambiar la caché, y se refrescan los permisos efectivos.
+- **`PUT` = reemplazo total**: se envía el conjunto completo. Lo que el rol ya tenía y el actor no posee (o no está en
+  el catálogo) se conserva en el envío para no revocarlo en silencio. Sin cambios, «Guardar» está deshabilitado y no
+  hay petición. El mock interpreta «otorgar» como **añadir**: conservar una clave que el rol ya tenía no es escalamiento.
+- Solo se guardan en estado los cambios del usuario (no una copia del conjunto): si el detalle se refresca, se aplican
+  sobre los permisos vigentes. El contrato no define concurrencia optimista: entre lectura y `PUT` gana el último.
+- Éxito → invalida lista, detalle y permisos efectivos. El panel se descarta si cambia la identidad de sesión.
+
 ## Mock vs real
 
 - **Por defecto `mock`**: `RbacApiProvider` crea `createMockRbacApi({ session })` con la sesión mock de
@@ -40,7 +56,7 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
   ámbito (plataforma vs tenant) y por `tenantId`, cursor opaco, mutaciones en memoria por instancia
   (`422 RBAC_SYSTEM_ROLE_IMMUTABLE` en roles `system`, `409 RBAC_ROLE_IN_USE` con `MOCK_ROLE_ASSIGNMENTS`, `404` para
   otro tenant, `409 CONFLICT` por nombre duplicado, `400 VALIDATION_FAILED` en POST/PATCH, `422 RBAC_PRIVILEGE_ESCALATION` en POST
-  con permisos no poseídos; `POST` toma el tenant del contexto, nunca del cuerpo), `400 VALIDATION_FAILED` con `limit`/`cursor`
+  con permisos no poseídos y en PUT de permisos al añadirlos, `422 RBAC_UNKNOWN_PERMISSION` en PUT con claves fuera del catálogo; `POST` toma el tenant del contexto, nunca del cuerpo), `400 VALIDATION_FAILED` con `limit`/`cursor`
   inválidos, y errores forzados con `failures` (envelope §5 con `requestId`).
 - **Cambiar a real**: en `api/data-source.ts` pon `RBAC_DATA_SOURCE = 'real'` (o `<RbacApiProvider source="real">`).
   Usa `createRestRbacApi(apiClient)` contra el Gateway. No hay variable `VITE_*` nueva a propósito.

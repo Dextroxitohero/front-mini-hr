@@ -24,6 +24,7 @@ export {
   type RoleAssignment,
   type RoleCreateInput,
   type RoleListParams,
+  type RolePermissionsInput,
   type RoleScope,
   type RoleSortField,
   type RoleType,

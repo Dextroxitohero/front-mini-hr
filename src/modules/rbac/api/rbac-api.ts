@@ -5,6 +5,7 @@ import type {
   Role,
   RoleCreateInput,
   RoleListParams,
+  RolePermissionsInput,
   RoleSortField,
   RoleUpdateInput,
 } from './types';
@@ -27,6 +28,11 @@ export interface RbacApi {
   /** `GET /api/v1/roles` (`roles:read`), paginado por cursor (§6), sin `permissionKeys`. */
   listRoles(params?: RoleListParams, options?: RbacRequestOptions): Promise<PaginatedResponse<Role>>;
   /**
+   * `GET /api/v1/roles/{roleId}` (permiso de lectura de roles del ámbito) → `Role` con `permissionKeys`.
+   * `NOT_FOUND` incluye roles de otro tenant.
+   */
+  getRole(roleId: string, options?: RbacRequestOptions): Promise<Role>;
+  /**
    * `POST /api/v1/roles` (`roles:create`) → `201 Role`. Errores: `VALIDATION_FAILED` (`details` por campo),
    * `CONFLICT` (nombre duplicado en el tenant), `RBAC_PRIVILEGE_ESCALATION`. El tenant lo decide el backend
    * por el contexto de la sesión: el cuerpo nunca lleva `tenantId`.
@@ -37,6 +43,12 @@ export interface RbacApi {
    * (422), `CONFLICT`, `VALIDATION_FAILED`, `NOT_FOUND` (incluye roles de otro tenant).
    */
   updateRole(roleId: string, input: RoleUpdateInput, options?: RbacRequestOptions): Promise<Role>;
+  /**
+   * `PUT /api/v1/roles/{roleId}/permissions` (`roles:update`) → `200 Role`. Reemplazo total e idempotente: se
+   * envía el conjunto completo. Errores: `RBAC_SYSTEM_ROLE_IMMUTABLE`, `RBAC_PRIVILEGE_ESCALATION`,
+   * `RBAC_UNKNOWN_PERMISSION` (422); `VALIDATION_FAILED` (400); `FORBIDDEN` siempre en plataforma (§11.4).
+   */
+  setRolePermissions(roleId: string, input: RolePermissionsInput, options?: RbacRequestOptions): Promise<Role>;
   /**
    * `DELETE /api/v1/roles/{roleId}` (`roles:delete`) → `204`. Errores: `RBAC_SYSTEM_ROLE_IMMUTABLE` (422),
    * `RBAC_ROLE_IN_USE` (409), `RBAC_LAST_ADMIN` (409), `NOT_FOUND` (incluye roles de otro tenant).
@@ -64,11 +76,17 @@ export function createRestRbacApi(client: ApiClient = apiClient): RbacApi {
       });
       return response.data;
     },
+    async getRole(roleId, { signal } = {}) {
+      return (await client.get<Role>(rolePath(roleId), { signal })).data;
+    },
     async createRole(input, { signal } = {}) {
       return (await client.post<Role>('/roles', input, { signal })).data;
     },
     async updateRole(roleId, input, { signal } = {}) {
       return (await client.patch<Role>(rolePath(roleId), input, { signal })).data;
+    },
+    async setRolePermissions(roleId, input, { signal } = {}) {
+      return (await client.put<Role>(`${rolePath(roleId)}/permissions`, input, { signal })).data;
     },
     async deleteRole(roleId, { signal } = {}) {
       await client.delete(rolePath(roleId), { signal });

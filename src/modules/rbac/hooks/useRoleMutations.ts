@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, generateRequestId } from '@/shared/api';
-import { roleKeys } from '../api/query-keys';
-import type { Role, RoleCreateInput, RoleUpdateInput } from '../api/types';
+import { toApiError } from '@/shared/api/query';
+import { effectivePermissionsKey, roleKeys } from '../api/query-keys';
+import type { PermissionKey, Role, RoleCreateInput, RoleUpdateInput } from '../api/types';
 import { useRbacApi } from '../context/rbac-api-context';
 
 export const SYSTEM_ROLE_IMMUTABLE_MESSAGE = 'Los roles de sistema no se pueden editar ni eliminar.';
@@ -73,6 +74,43 @@ export function useUpdateRole() {
         queryClient.invalidateQueries({ queryKey: roleKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: roleKeys.detail(role.id) }),
       ]);
+    },
+  });
+}
+
+export interface SetRolePermissionsVariables {
+  role: Role;
+  /** Conjunto **completo** resultante: el `PUT` es reemplazo total. */
+  permissionKeys: PermissionKey[];
+}
+
+/**
+ * `PUT /roles/{roleId}/permissions` (`roles:update`), usado por la matriz de FE-05-003. Sin actualización
+ * optimista ni toast global (la matriz muestra el error con folio). Éxito → invalida lista, detalle y permisos
+ * efectivos (el actor puede tener ese rol). `RBAC_PRIVILEGE_ESCALATION` → refresca los permisos efectivos:
+ * los que mostraba la UI estaban desactualizados.
+ */
+export function useSetRolePermissions() {
+  const api = useRbacApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: [...roleKeys.all, 'set-permissions'],
+    mutationFn: async ({ role, permissionKeys }: SetRolePermissionsVariables) => {
+      assertMutable(role);
+      return api.setRolePermissions(role.id, { permissionKeys });
+    },
+    meta: { errorToast: false },
+    onSuccess: async (_updated, { role }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: roleKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: roleKeys.detail(role.id) }),
+        queryClient.invalidateQueries({ queryKey: effectivePermissionsKey }),
+      ]);
+    },
+    onError: (error) => {
+      if (toApiError(error).code === 'RBAC_PRIVILEGE_ESCALATION') {
+        void queryClient.invalidateQueries({ queryKey: effectivePermissionsKey });
+      }
     },
   });
 }

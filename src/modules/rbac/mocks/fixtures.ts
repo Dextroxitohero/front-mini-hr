@@ -47,6 +47,7 @@ export const MOCK_PLATFORM_ROLES: readonly Role[] = [
     type: 'system',
     scope: 'platform',
     tenantId: null,
+    permissionKeys: ['platform-tenants:read', 'platform-roles:read', 'platform-permissions:read'],
     permissionCount: 3,
     createdAt: CREATED,
     updatedAt: CREATED,
@@ -62,6 +63,7 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
     type: 'system',
     scope: 'tenant',
     tenantId: MOCK_TENANT_ID,
+    permissionKeys: ['roles:read', 'roles:create', 'roles:update', 'roles:delete', 'permissions:read', 'role-assignments:read', 'employees:read'],
     permissionCount: 7,
     createdAt: CREATED,
     updatedAt: CREATED,
@@ -73,6 +75,7 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
     type: 'system',
     scope: 'tenant',
     tenantId: MOCK_TENANT_ID,
+    permissionKeys: ['profile:read'],
     permissionCount: 1,
     createdAt: CREATED,
     updatedAt: CREATED,
@@ -84,6 +87,7 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
     type: 'custom',
     scope: 'tenant',
     tenantId: MOCK_TENANT_ID,
+    permissionKeys: ['employees:read', 'roles:read'],
     permissionCount: 2,
     createdAt: CREATED,
     updatedAt: UPDATED,
@@ -94,6 +98,7 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
     type: 'custom',
     scope: 'tenant',
     tenantId: MOCK_TENANT_ID,
+    permissionKeys: [],
     permissionCount: 0,
     createdAt: UPDATED,
     updatedAt: UPDATED,
@@ -105,6 +110,7 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
     type: 'custom',
     scope: 'tenant',
     tenantId: MOCK_OTHER_TENANT_ID,
+    permissionKeys: ['roles:read'],
     permissionCount: 1,
     createdAt: CREATED,
     updatedAt: CREATED,
@@ -136,7 +142,8 @@ export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
  * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007);
- *   crear roles personalizados (FE-05-002).
+ *   crear roles personalizados (FE-05-002). A propósito no incluye todo el catálogo (`employees:read`,
+ *   `role-assignments:read`, `profile:read`): permite probar la regla 6 (sin escalamiento) en FE-05-003.
  * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
  * - `employee` → ninguno de este módulo.

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Lock, Pencil, Trash2 } from 'lucide-react';
+import { KeyRound, Lock, Pencil, Trash2 } from 'lucide-react';
 import type { ApiError } from '@/shared/api';
 import { toApiError } from '@/shared/api/query';
 import { Button } from '@/shared/ui/components/button';
@@ -38,6 +38,28 @@ const BASE_COLUMNS: readonly DataTableColumn<Role>[] = [
   },
 ];
 
+function permissionsColumn(canEdit: boolean, onViewPermissions: (role: Role) => void): DataTableColumn<Role> {
+  return {
+    id: 'permissions',
+    header: 'Permisos',
+    cell: (role) => {
+      const verb = canEdit && isRoleMutable(role) ? 'Editar' : 'Ver';
+      return (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={`${verb} permisos del rol ${role.name}`}
+          onClick={() => onViewPermissions(role)}
+        >
+          <KeyRound aria-hidden="true" />
+          <span aria-hidden="true">{verb} permisos</span>
+        </Button>
+      );
+    },
+  };
+}
+
 export interface RolesTableProps {
   /**
    * El actor tiene el permiso de edición del ámbito (`roles:update` en tenant) y hay destino de edición.
@@ -48,6 +70,8 @@ export interface RolesTableProps {
   canDelete?: boolean;
   /** Destino de "Editar" (abre el formulario de FE-05-002). Nunca se invoca con un rol `system`. */
   onEditRole?: (role: Role) => void;
+  /** Abre la matriz de permisos (FE-05-003) de cualquier rol visible; en los `system` es de solo lectura. */
+  onViewPermissions?: (role: Role) => void;
 }
 
 interface DeleteFailure {
@@ -60,7 +84,7 @@ interface DeleteFailure {
  * de gestión añade la columna "Acciones": los roles `custom` muestran Editar/Eliminar y los `system`
  * no tienen acciones, solo el motivo accesible (regla 4, FE-05-007).
  */
-export function RolesTable({ canEdit = false, canDelete = false, onEditRole }: RolesTableProps = {}) {
+export function RolesTable({ canEdit = false, canDelete = false, onEditRole, onViewPermissions }: RolesTableProps = {}) {
   const { roles, isPending, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } =
     useRolesList();
   const deleteRole = useDeleteRole();
@@ -70,8 +94,9 @@ export function RolesTable({ canEdit = false, canDelete = false, onEditRole }: R
 
   const showEdit = canEdit && onEditRole !== undefined;
   const columns = useMemo<readonly DataTableColumn<Role>[]>(() => {
+    const baseColumns = onViewPermissions ? [...BASE_COLUMNS, permissionsColumn(canEdit, onViewPermissions)] : BASE_COLUMNS;
     if (!showEdit && !canDelete) {
-      return BASE_COLUMNS;
+      return baseColumns;
     }
     const editRole = (role: Role) => {
       // Defensa en profundidad: un rol de sistema nunca llega al destino de edición.
@@ -114,8 +139,8 @@ export function RolesTable({ canEdit = false, canDelete = false, onEditRole }: R
           </span>
         ),
     };
-    return [...BASE_COLUMNS, actions];
-  }, [showEdit, canDelete, onEditRole]);
+    return [...baseColumns, actions];
+  }, [showEdit, canEdit, canDelete, onEditRole, onViewPermissions]);
 
   const confirmDelete = async () => {
     const role = roleToDelete;

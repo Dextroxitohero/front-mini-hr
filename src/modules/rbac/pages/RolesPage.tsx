@@ -5,6 +5,7 @@ import { useSession, type Session } from '@/shared/auth';
 import { Button } from '@/shared/ui/components/button';
 import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
 import {
+  permissionsReadPermission,
   rolesCreatePermission,
   rolesDeletePermission,
   rolesReadPermission,
@@ -13,12 +14,13 @@ import {
   type Role,
 } from '../api/types';
 import { RoleForm } from '../components/RoleForm';
+import { RolePermissionsPanel } from '../components/RolePermissionsPanel';
 import { useEffectivePermissions } from '../hooks/useEffectivePermissions';
 import { isRoleMutable } from '../hooks/useRoleMutations';
 import { RolesTable } from './RolesTable';
 
-/** Formulario abierto: crear, o editar un rol concreto. */
-type FormTarget = { mode: 'create' } | { mode: 'edit'; role: Role };
+/** Panel abierto: crear, editar un rol concreto o ver/editar sus permisos (FE-05-003). */
+type FormTarget = { mode: 'create' } | { mode: 'edit'; role: Role } | { mode: 'permissions'; role: Role };
 
 /** Identidad de sesión (usuario + ámbito + tenant): un formulario abierto nunca sobrevive a su cambio. */
 function identityOf(session: Session | null): string {
@@ -26,7 +28,8 @@ function identityOf(session: Session | null): string {
 }
 
 /**
- * Página de roles de sistema y personalizados (FE-05-001, acciones FE-05-007, formulario FE-05-002).
+ * Página de roles de sistema y personalizados (FE-05-001, acciones FE-05-007, formulario FE-05-002,
+ * matriz de permisos FE-05-003, que además exige el permiso de lectura del catálogo).
  * Muestra la tabla solo si el contexto efectivo incluye el permiso de lectura de roles de su ámbito
  * (`roles:read` en tenant, `platform-roles:read` en plataforma, §11.2). Crear/Editar/Eliminar dependen de
  * `roles:create`/`roles:update`/`roles:delete`; §11 no define claves de plataforma para ellos, así que en
@@ -64,12 +67,23 @@ export function RolesPage() {
     const scope = effective.data.scope;
     const canCreate = has(rolesCreatePermission(scope));
     const canEdit = has(rolesUpdatePermission(scope));
+    // La matriz necesita el catálogo (`GET /permissions`): sin su permiso de lectura no se ofrece.
+    const canViewPermissions = has(permissionsReadPermission(scope));
     // Sin el permiso correspondiente el formulario no está disponible (criterio 3).
     const form =
       target?.mode === 'create' && canCreate ? (
         <RoleForm key="create" onCancel={close} onSaved={close} />
       ) : target?.mode === 'edit' && canEdit && isRoleMutable(target.role) ? (
         <RoleForm key={`edit-${target.role.id}`} role={target.role} onCancel={close} onSaved={close} />
+      ) : target?.mode === 'permissions' && canViewPermissions ? (
+        <RolePermissionsPanel
+          key={`permissions-${target.role.id}`}
+          roleId={target.role.id}
+          roleName={target.role.name}
+          canEdit={canEdit}
+          actorPermissions={effective.data.permissions}
+          onClose={close}
+        />
       ) : null;
     if (canCreate && target?.mode !== 'create') {
       headerAction = (
@@ -86,6 +100,7 @@ export function RolesPage() {
           canEdit={canEdit}
           canDelete={has(rolesDeletePermission(scope))}
           onEditRole={(role) => open({ mode: 'edit', role })}
+          onViewPermissions={canViewPermissions ? (role) => open({ mode: 'permissions', role }) : undefined}
         />
       </>
     );

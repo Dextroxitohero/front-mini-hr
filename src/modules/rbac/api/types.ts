@@ -94,6 +94,11 @@ export interface RoleUpdateInput {
   description?: string;
 }
 
+/** Cuerpo de `PUT /api/v1/roles/{roleId}/permissions` (§11.2): **reemplazo total** e idempotente. */
+export interface RolePermissionsInput {
+  permissionKeys: PermissionKey[];
+}
+
 /** Límites de los campos del rol (criterio FE-05-002): `name` 1–80 sin solo espacios, `description` ≤ 500. */
 export const ROLE_NAME_MAX_LENGTH = 80;
 export const ROLE_DESCRIPTION_MAX_LENGTH = 500;

@@ -8,12 +8,25 @@ export {
   isRoleMutable,
   useCreateRole,
   useDeleteRole,
+  useSetRolePermissions,
   useUpdateRole,
+  type SetRolePermissionsVariables,
   type UpdateRoleVariables,
 } from './hooks/useRoleMutations';
+export { usePermissionCatalog } from './hooks/usePermissionCatalog';
+export { useRolePermissions, type RoleWithPermissions } from './hooks/useRolePermissions';
 export { ROLE_SCOPE_LABELS, ROLE_TYPE_LABELS } from './components/labels';
 export { RoleTypeBadge } from './components/RoleTypeBadge';
 export { RoleForm, type RoleFormProps } from './components/RoleForm';
+export { PermissionMatrix, type PermissionMatrixProps } from './components/PermissionMatrix';
+export { RolePermissionsPanel, type RolePermissionsPanelProps } from './components/RolePermissionsPanel';
+export {
+  applyPermissionChanges,
+  buildPermissionMatrix,
+  hasSamePermissions,
+  type PermissionMatrixModel,
+  type PermissionMatrixRow,
+} from './components/permission-matrix-model';
 export {
   ROLE_FORM_MESSAGES,
   mapRoleServerError,
