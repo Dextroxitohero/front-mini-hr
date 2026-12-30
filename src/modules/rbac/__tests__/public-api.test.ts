@@ -50,6 +50,7 @@ describe('API pública de @/modules/rbac', () => {
       rbac.RbacApiProvider,
       rbac.useRbacApi,
       rbac.useEffectivePermissions,
+      rbac.useRbacPermissionKeys,
       rbac.useRolesList,
       rbac.RoleTypeBadge,
       rbac.RolesPage,
