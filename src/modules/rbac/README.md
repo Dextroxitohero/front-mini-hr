@@ -12,7 +12,7 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | `api/data-source.ts` | `RBAC_DATA_SOURCE` (`'mock'` por defecto) y latencia del mock. |
 | `mocks/` | `createMockRbacApi` (backend en memoria) y fixtures tipados, incluidos envelopes de error. |
 | `context/` | `RbacApiProvider` / `useRbacApi`: inyección del adaptador; `mock-availability.ts`: puerta de build del mock. |
-| `hooks/` | `useEffectivePermissions` (consulta `GET /permissions/effective`, para carga y error), `useRbacPermissionKeys` (claves del ámbito activo), `useRolesList` (`GET /roles`, cursor §6), `useCreateRole`, `useUpdateRole`/`useDeleteRole` (mutaciones; editar/eliminar rechazan roles `system` sin llamar al adaptador). |
+| `hooks/` | `useEffectivePermissions` (consulta `GET /permissions/effective`), `usePermissionsGate` (carga, error o contexto para una pantalla), `useRbacPermissionKeys` (claves del ámbito activo), `useRolesList` (`GET /roles`, cursor §6), `useCreateRole`, `useUpdateRole`/`useDeleteRole` (mutaciones; editar/eliminar rechazan roles `system` sin llamar al adaptador). |
 | `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `RolesRoute` (entrada de ruta). |
 | `components/RoleForm.tsx`, `components/role-form-validation.ts` | Formulario crear/editar (FE-05-002) con `FormField`; validación de cliente y mapeo de errores del servidor a campos. |
 
@@ -49,7 +49,10 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
   otra cosa. `useRbacPermissionKeys()` da la clave del ámbito activo, o `null` si §11 no la define.
 - **Sesión**: la identidad forma parte de la key de la consulta; al cambiarla se vuelve a «sin permiso» hasta la nueva
   respuesta.
-- `whenDenied="disable"` exige un control que aplique `disabled`; para enlaces usa la variante por defecto. Ninguna
+- **Sin conexión**: si la petición de permisos queda en pausa se deniega, aunque la pantalla ya estuviera abierta.
+- **Pantallas**: `RolesPage` y `MembershipRolesPanel` usan `usePermissionsGate()`. «No tienes permiso» solo aparece con los
+  permisos confirmados; pendientes → «Cargando permisos…»; fallo o respuesta mal formada → error con «Reintentar».
+- `whenDenied="disable"` espera un control que aplique `disabled`; un enlace se pinta sin destino, fuera del teclado. Ninguna
   pantalla la usa todavía: las ya aprobadas ocultan la acción.
 - No cubren la regla 6 (escalamiento): `PermissionMatrix` y `missingPermissions` comparan las claves de un rol con las del
   actor; es una regla sobre los datos del rol, no sobre si se ofrece una acción.

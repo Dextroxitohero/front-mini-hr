@@ -9,7 +9,7 @@ import { ConfirmDialog } from '@/shared/ui/confirm';
 import { AccessDeniedState, EmptyState, ErrorState, LoadingState } from '@/shared/ui/states';
 import { notify } from '@/shared/ui/toast';
 import type { AuthorizationContext, PermissionKey, Role } from '../api/types';
-import { useEffectivePermissions } from '../hooks/useEffectivePermissions';
+import { usePermissionsGate } from '../hooks/usePermissionsGate';
 import { useRbacPermissionKeys } from '../hooks/useRbacPermissionKeys';
 import { useAssignRole, useRevokeRole, useRoleAssignments } from '../hooks/useRoleAssignments';
 import { useRolePermissions } from '../hooks/useRolePermissions';
@@ -32,21 +32,20 @@ export interface MembershipRolesPanelProps {
  * autorizar y a aplicar las reglas 2, 5 y 6.
  */
 export function MembershipRolesPanel({ membershipId, membershipLabel }: MembershipRolesPanelProps) {
-  const effective = useEffectivePermissions();
+  const effective = usePermissionsGate();
   const canRead = usePermission(useRbacPermissionKeys().roleAssignmentsRead);
   const identity = useSessionIdentity();
 
-  if (effective.isPending) {
+  if (effective.status === 'pending') {
     return <LoadingState label="Cargando permisos…" />;
   }
-  if (effective.isError) {
-    const error = toApiError(effective.error);
+  if (effective.status === 'error') {
     return (
       <ErrorState
         title="No pudimos verificar tus permisos"
-        description={error.message}
-        requestId={error.requestId}
-        onRetry={() => void effective.refetch()}
+        description={effective.description}
+        requestId={effective.requestId}
+        onRetry={effective.retry}
       />
     );
   }
@@ -59,7 +58,7 @@ export function MembershipRolesPanel({ membershipId, membershipLabel }: Membersh
       key={`${identity}|${membershipId}`}
       membershipId={membershipId}
       membershipLabel={membershipLabel}
-      context={effective.data}
+      context={effective.context}
     />
   );
 }

@@ -13,7 +13,9 @@ import type { AppScope } from './types';
  *
  * Falla cerrada. Se deniega **todo** en estos estados:
  * - sin fuente (fuera del provider);
- * - cargando por primera vez, también sin conexión;
+ * - cargando por primera vez;
+ * - con la petición en pausa (`fetchStatus: 'paused'`: sin conexión, o con la pestaña oculta entre dos reintentos), aunque
+ *   el componente ya estuviera montado: esa espera no tiene límite;
  * - con error, aunque la caché conserve una respuesta anterior;
  * - con datos provisionales (`isPlaceholderData`), que pueden ser de otra identidad;
  * - si al montar el componente la respuesta en caché ya estaba invalidada, hasta que llegue la nueva;
@@ -21,7 +23,9 @@ import type { AppScope } from './types';
  *
  * Excepción deliberada: si se invalida mientras el componente ya está montado, conserva la última respuesta confirmada
  * durante la recarga. Denegar ahí desmontaría la pantalla en cada mutación y se perderían el foco, el formulario y el
- * aviso de éxito. Al terminar la recarga manda su resultado, y si falla se deniega.
+ * aviso de éxito. Al terminar la recarga manda su resultado, y si falla se deniega. La ventana dura lo que la petición
+ * con sus reintentos y esperas (`shared/api/query/retry.ts`). Si la petición se pausa, la excepción termina: al
+ * reanudarse no se vuelve a conceder nada hasta que llegue la respuesta.
  */
 
 /** Clave `recurso:acción` (p. ej. `roles:read`). El catálogo real lo publica el backend. */
@@ -99,13 +103,20 @@ function snapshotAtMount(query: Query | undefined) {
   return { query, unconfirmedRevision: query?.state.isInvalidated ? query.state.dataUpdateCount : null };
 }
 
-/** `true` si este componente empezó a observar la consulta ya invalidada y aún no ha llegado una respuesta nueva. */
+/**
+ * `true` si la consulta está invalidada sin respuesta nueva y este componente ya no puede conservar la anterior: empezó a
+ * observarla así, o la recarga llegó a pausarse.
+ */
 function useAwaitsRevalidation(queryKey: QueryKey): boolean {
   const query = useQueryClient().getQueryCache().find({ queryKey, exact: true });
   const [stored, setStored] = useState(() => snapshotAtMount(query));
   let snapshot = stored;
-  if (stored.query !== query) {
-    // Otra identidad (otra key) equivale a montar de nuevo.
+  const pausedUnconfirmed =
+    query?.state.fetchStatus === 'paused' &&
+    query.state.isInvalidated &&
+    stored.unconfirmedRevision !== query.state.dataUpdateCount;
+  if (stored.query !== query || pausedUnconfirmed) {
+    // Otra identidad (otra key) o una recarga en pausa equivalen a montar de nuevo.
     snapshot = snapshotAtMount(query);
     setStored(snapshot);
   }
@@ -119,20 +130,20 @@ function useAwaitsRevalidation(queryKey: QueryKey): boolean {
 export function useEffectivePermissionsState(): EffectivePermissions {
   const source = useContext(EffectivePermissionsSourceContext);
   const queryKey = source?.queryKey ?? NO_SOURCE_KEY;
-  const { status, data, isPlaceholderData } = useQuery<GrantedPermissions>({
+  const { status, data, isPlaceholderData, fetchStatus } = useQuery<GrantedPermissions>({
     queryKey,
     queryFn: source?.queryFn ?? skipToken,
     refetchOnMount: shouldFetchOnMount,
     retryOnMount: shouldFetchOnMount,
-    // `isFetching`: si la respuesta nueva es igual a la anterior, es lo único que avisa de que ya se confirmó.
-    notifyOnChangeProps: ['status', 'data', 'isPlaceholderData', 'isFetching'],
+    // `fetchStatus`: avisa de la pausa y, si la respuesta nueva es igual a la anterior, de que ya se confirmó.
+    notifyOnChangeProps: ['status', 'data', 'isPlaceholderData', 'fetchStatus'],
   });
   const awaitsRevalidation = useAwaitsRevalidation(queryKey);
   // Si una recarga falla, `data` conserva la respuesta anterior: manda `status`, y no se concede nada.
   if (status !== 'success') {
     return { status };
   }
-  if (isPlaceholderData || awaitsRevalidation) {
+  if (isPlaceholderData || fetchStatus === 'paused' || awaitsRevalidation) {
     return { status: 'pending' };
   }
   return isWellFormed(data) ? { status, scope: data.scope, permissions: data.permissions } : { status: 'error' };

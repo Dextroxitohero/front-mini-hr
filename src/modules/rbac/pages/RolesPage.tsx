@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { toApiError } from '@/shared/api/query';
 import { Can, usePermission } from '@/shared/auth';
 import { Button } from '@/shared/ui/components/button';
 import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
@@ -9,7 +8,7 @@ import { MembershipRolesSection } from '../components/MembershipRolesSection';
 import { RoleForm } from '../components/RoleForm';
 import { RolePermissionsPanel } from '../components/RolePermissionsPanel';
 import { useMembershipOptions } from '../context/membership-options-context';
-import { useEffectivePermissions } from '../hooks/useEffectivePermissions';
+import { usePermissionsGate } from '../hooks/usePermissionsGate';
 import { useRbacPermissionKeys } from '../hooks/useRbacPermissionKeys';
 import { isRoleMutable } from '../hooks/useRoleMutations';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
@@ -28,7 +27,7 @@ type FormTarget = { mode: 'create' } | { mode: 'edit'; role: Role } | { mode: 'p
  * `role-assignments:read` y que haya membresías que elegir. Todo es control de UX: el backend autoriza cada petición.
  */
 export function RolesPage() {
-  const effective = useEffectivePermissions();
+  const effective = usePermissionsGate();
   const identity = useSessionIdentity();
   const memberships = useMembershipOptions();
   const [openForm, setOpenForm] = useState<{ identity: string; target: FormTarget } | null>(null);
@@ -57,16 +56,15 @@ export function RolesPage() {
   let form = null;
   let content;
   let headerAction = null;
-  if (effective.isPending) {
+  if (effective.status === 'pending') {
     content = <LoadingState label="Cargando permisos…" />;
-  } else if (effective.isError) {
-    const error = toApiError(effective.error);
+  } else if (effective.status === 'error') {
     content = (
       <ErrorState
         title="No pudimos verificar tus permisos"
-        description={error.message}
-        requestId={error.requestId}
-        onRetry={() => void effective.refetch()}
+        description={effective.description}
+        requestId={effective.requestId}
+        onRetry={effective.retry}
       />
     );
   } else if (!canReadRoles) {
@@ -84,7 +82,7 @@ export function RolesPage() {
           roleId={target.role.id}
           roleName={target.role.name}
           canEdit={canEdit}
-          actorPermissions={effective.data.permissions}
+          actorPermissions={effective.context.permissions}
           onClose={close}
         />
       ) : null;
