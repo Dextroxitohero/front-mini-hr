@@ -1,6 +1,6 @@
 # `src/modules/rbac` — 05-rbac (frontend)
 
-Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002), matriz de permisos (FE-05-003) asignación de roles a membresías (FE-05-004) y auditoría de cambios (FE-05-006). Contrato: `contracts/API.md` §11 (**`propuesto`**).
+Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002), matriz de permisos (FE-05-003), asignación de roles a membresías (FE-05-004) y auditoría de cambios (FE-05-006). Contrato: `contracts/API.md` §11 (**`propuesto`**).
 Toda la autorización de la UI es **solo UX**: el backend valida cada petición (spec regla 1).
 
 ## Estructura
@@ -119,11 +119,15 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
   llega con «Ver auditoría» en `RolesPage`, visible solo con ese permiso; no hay entrada en el menú (FE-05-008).
 - **Dependiente de 12-audit**: `GET /audit-events?resourceType=role&limit&cursor` no existe todavía. La forma de `AuditEvent`
   y los nombres de acción (`auditActionLabel`) son provisionales; una acción desconocida se muestra en crudo. Si el Gateway
-  responde `404` o `501` → «Auditoría no disponible», sin «Reintentar».
+  responde `404` o `501`, también con filas ya cargadas → «Auditoría no disponible», sin filas ni «Reintentar».
 - **Falla cerrada**: sin `audit:read` confirmado, o sin un tenant que coincida en la sesión y en el contexto efectivo, la tabla
-  no se monta y no se pide la lista. Un `403` de la lista oculta también las páginas ya cargadas.
-- **Datos**: solo los 8 campos del tipo; el adaptador REST descarta cualquier otro antes de la caché. `actorId` y `resourceId`
-  se muestran tal cual. `useAuditEvents` descarta los eventos de otro `tenantId` (defensa en profundidad).
+  no se monta y no se pide la lista. Un `403` de la lista (por `status` o por `code`) borra de la caché las
+  páginas ya cargadas: un error posterior no las recupera, solo una respuesta correcta.
+- **Datos**: solo los 8 campos del tipo; REST y mock descartan cualquier otro antes de la caché (`toAuditEvent`). `actorId` y `resourceId`
+  se muestran tal cual. `useAuditEvents` descarta los eventos de otro `tenantId` (defensa en profundidad) y los `id`
+  repetidos entre páginas.
+- **Paginación**: al cargar más, el foco va a la primera fila nueva (o al contenedor si no hay ninguna) y se anuncia cuántas
+  son. Al reintentar con filas cargadas se muestra la carga, y un segundo clic reutiliza la petición en curso.
 - **Zona horaria (provisional)**: la sesión aún no trae `timeZone`. `useSessionTimeZone` usa la del navegador (UTC si no es un
   identificador IANA válido) y la vista indica cuál se aplica. Es el único punto que cambiar cuando la sesión la incluya.
 - El mock trae eventos fijos (`MOCK_AUDIT_EVENTS`): crear o editar roles en el mock no añade eventos.

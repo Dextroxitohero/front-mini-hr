@@ -13,7 +13,7 @@ import {
   type PaginatedResponse,
 } from '@/shared/api';
 import type { Session } from '@/shared/auth';
-import type { RbacApi, RbacRequestOptions } from '../api/rbac-api';
+import { toAuditEvent, type RbacApi, type RbacRequestOptions } from '../api/rbac-api';
 import {
   RBAC_ERROR_STATUS,
   ROLE_DESCRIPTION_MAX_LENGTH,
@@ -488,7 +488,7 @@ export function createMockRbacApi({
         .filter((event) => event.tenantId === context.tenantId && event.resourceType === resourceType)
         .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
       const { items, page } = paginate(visible, { limit, cursor });
-      return { items: items.map((event) => ({ ...event })), page };
+      return { items: items.map(toAuditEvent), page };
     },
   };
 }

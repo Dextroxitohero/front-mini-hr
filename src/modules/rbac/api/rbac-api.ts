@@ -78,8 +78,8 @@ export interface RbacApi {
   listAuditEvents(params: AuditEventListParams, options?: RbacRequestOptions): Promise<PaginatedResponse<AuditEvent>>;
 }
 
-/** Solo los campos del tipo: si el backend enviara otros, no llegan a la caché ni a la UI. */
-function toAuditEvent(event: AuditEvent): AuditEvent {
+/** Solo los campos del tipo: si el backend (o el mock) trajera otros, no llegan a la caché ni a la UI. */
+export function toAuditEvent(event: AuditEvent): AuditEvent {
   const { id, occurredAt, actorId, action, resourceType, resourceId, tenantId, requestId } = event;
   return { id, occurredAt, actorId, action, resourceType, resourceId, tenantId, requestId };
 }

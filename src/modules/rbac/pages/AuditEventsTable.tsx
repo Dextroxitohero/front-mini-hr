@@ -1,12 +1,12 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toApiError } from '@/shared/api/query';
 import { LocalDateTime, type IanaTimeZone } from '@/shared/datetime';
 import { Button } from '@/shared/ui/components/button';
 import { DataTable, type DataTableColumn } from '@/shared/ui/data-table';
-import { AccessDeniedState, ErrorState } from '@/shared/ui/states';
+import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
 import type { AuditEvent } from '../api/types';
 import { auditActionLabel, auditResourceTypeLabel } from '../components/labels';
-import { useAuditEvents } from '../hooks/useAuditEvents';
+import { auditEventsOf, isForbiddenError, useAuditEvents } from '../hooks/useAuditEvents';
 import { useSessionTimeZone } from '../hooks/useSessionTimeZone';
 
 /** Id opaco, sin resolver a un nombre: no hay endpoint para ello. */
@@ -40,6 +40,22 @@ function auditColumns(timeZone: IanaTimeZone): readonly DataTableColumn<AuditEve
 /** 12-audit aún no existe: el Gateway puede no conocer la ruta (`404`) o no implementarla (`501`). */
 const UNAVAILABLE_STATUS: readonly number[] = [404, 501];
 
+/** Una petición ya en curso se reutiliza: un segundo clic no lanza otra. */
+const REUSE_IN_FLIGHT = { cancelRefetch: false } as const;
+
+/** Resultado de «Cargar más»: qué anunciar y a qué fila llevar el foco (`null`: al contenedor). */
+interface LoadMoreOutcome {
+  message: string;
+  focusRow: number | null;
+}
+
+function loadedMessage(added: number, total: number): string {
+  if (added === 0) {
+    return 'No hay eventos nuevos en esta página.';
+  }
+  return `${added === 1 ? '1 evento nuevo' : `${added} eventos nuevos`}. ${total} en total.`;
+}
+
 export interface AuditEventsTableProps {
   /** Tenant de la sesión: no se pinta ningún evento de otro. */
   tenantId: string;
@@ -55,6 +71,23 @@ export function AuditEventsTable({ tenantId }: AuditEventsTableProps) {
   const timeZone = useSessionTimeZone();
   const columns = useMemo(() => auditColumns(timeZone), [timeZone]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [outcome, setOutcome] = useState<LoadMoreOutcome | null>(null);
+  const loadedPages = data?.pages.length ?? 0;
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const active = document.activeElement;
+    // Si mientras cargaba el usuario llevó el foco a otra parte de la página, se queda donde está.
+    if (!outcome || !container || (active && active !== document.body && !container.contains(active))) {
+      return;
+    }
+    const row = outcome.focusRow === null ? undefined : container.querySelectorAll<HTMLElement>('tbody tr')[outcome.focusRow];
+    if (row) {
+      row.tabIndex = -1;
+    }
+    (row ?? container).focus();
+  }, [outcome]);
+
   const apiError = error ? toApiError(error) : null;
 
   // El mismo contenedor en todos los estados: al reintentar conserva el foco sea cual sea el resultado.
@@ -64,11 +97,12 @@ export function AuditEventsTable({ tenantId }: AuditEventsTableProps) {
     </div>
   );
 
-  // También con páginas ya cargadas: el backend acaba de decir que no se pueden ver.
-  if (apiError?.code === 'FORBIDDEN') {
+  // Las páginas ya cargadas se borran de la caché en `useAuditEvents`.
+  if (apiError && isForbiddenError(apiError)) {
     return inContainer(<AccessDeniedState description="No tienes permiso para ver la auditoría." />);
   }
-  if (apiError && !data && UNAVAILABLE_STATUS.includes(apiError.status)) {
+  // También con páginas ya cargadas (decisión del Spec Owner).
+  if (apiError && UNAVAILABLE_STATUS.includes(apiError.status)) {
     return inContainer(
       <ErrorState
         title="Auditoría no disponible"
@@ -78,23 +112,41 @@ export function AuditEventsTable({ tenantId }: AuditEventsTableProps) {
     );
   }
 
+  const loadMore = async () => {
+    setOutcome(null);
+    const result = await fetchNextPage(REUSE_IN_FLIGHT);
+    if (result.isError) {
+      // El error se anuncia solo (`role="alert"`); el botón ya no está.
+      setOutcome({ message: '', focusRow: null });
+    } else if (result.data && result.data.pages.length > loadedPages) {
+      const total = auditEventsOf(result.data, tenantId).length;
+      const added = total - events.length;
+      setOutcome({ message: loadedMessage(added, total), focusRow: added > 0 ? events.length : null });
+    }
+  };
+
   const retry = (request: () => Promise<unknown>) => () => {
     // El botón desaparece al reintentar: sin esto el foco caería en `<body>`.
     containerRef.current?.focus();
     void request();
   };
+  const retryList = retry(() => refetch(REUSE_IN_FLIGHT));
 
   return inContainer(
     <>
       <p className="text-sm text-muted-foreground">Fechas en la zona horaria {timeZone}.</p>
       {/* Sin página siguiente de por medio, un error con datos es una recarga fallida: lo mostrado puede estar desactualizado. */}
       {data && apiError && !isFetchNextPageError ? (
-        <ErrorState
-          title="No pudimos actualizar la auditoría"
-          description={apiError.message}
-          requestId={apiError.requestId}
-          onRetry={retry(refetch)}
-        />
+        isFetching ? (
+          <LoadingState label="Actualizando la auditoría…" />
+        ) : (
+          <ErrorState
+            title="No pudimos actualizar la auditoría"
+            description={apiError.message}
+            requestId={apiError.requestId}
+            onRetry={retryList}
+          />
+        )
       ) : null}
       <DataTable
         caption="Cambios de roles, permisos y asignaciones"
@@ -104,7 +156,7 @@ export function AuditEventsTable({ tenantId }: AuditEventsTableProps) {
         getRowId={(event) => event.id}
         isLoading={isPending}
         error={!data && apiError ? { message: apiError.message, requestId: apiError.requestId } : null}
-        onRetry={retry(refetch)}
+        onRetry={retryList}
         emptyTitle="No hay cambios registrados"
         emptyDescription={
           hasNextPage
@@ -113,21 +165,29 @@ export function AuditEventsTable({ tenantId }: AuditEventsTableProps) {
         }
       />
       {isFetchNextPageError && apiError ? (
-        <ErrorState
-          title="No pudimos cargar más eventos"
-          description={apiError.message}
-          requestId={apiError.requestId}
-          onRetry={retry(fetchNextPage)}
-        />
+        isFetchingNextPage ? (
+          <LoadingState label="Cargando más eventos…" />
+        ) : (
+          <ErrorState
+            title="No pudimos cargar más eventos"
+            description={apiError.message}
+            requestId={apiError.requestId}
+            onRetry={retry(loadMore)}
+          />
+        )
       ) : null}
       {hasNextPage && !isFetchNextPageError ? (
         <div className="flex justify-center">
           {/* `fetchNextPage` cancelaría una recarga en curso: se espera a que termine. */}
-          <Button type="button" variant="outline" onClick={() => void fetchNextPage()} disabled={isFetching}>
+          <Button type="button" variant="outline" onClick={() => void loadMore()} disabled={isFetching}>
             {isFetchingNextPage ? 'Cargando…' : 'Cargar más'}
           </Button>
         </div>
       ) : null}
+      {/* Siempre montada: una región viva creada ya con texto puede no anunciarse. */}
+      <p role="status" className="sr-only">
+        {outcome?.message}
+      </p>
     </>,
   );
 }
