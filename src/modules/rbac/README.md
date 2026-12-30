@@ -1,6 +1,6 @@
 # `src/modules/rbac` — 05-rbac (frontend)
 
-Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002), matriz de permisos (FE-05-003) y asignación de roles a membresías (FE-05-004). Contrato: `contracts/API.md` §11 (**`propuesto`**).
+Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002), matriz de permisos (FE-05-003) asignación de roles a membresías (FE-05-004) y auditoría de cambios (FE-05-006). Contrato: `contracts/API.md` §11 (**`propuesto`**).
 Toda la autorización de la UI es **solo UX**: el backend valida cada petición (spec regla 1).
 
 ## Estructura
@@ -16,7 +16,7 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `RolesRoute` (entrada de ruta). |
 | `components/RoleForm.tsx`, `components/role-form-validation.ts` | Formulario crear/editar (FE-05-002) con `FormField`; validación de cliente y mapeo de errores del servidor a campos. |
 
-Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `superadmin`), detrás de
+Rutas: `/app/roles` y `/app/roles/auditoria` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `superadmin`), detrás de
 `RequireAccess`. Dentro, la tabla exige el permiso de lectura de roles **del ámbito del contexto**
 (§11.2, ADR-008: claves únicas por ámbito): `roles:read` en tenant y `platform-roles:read` en plataforma
 (`rolesReadPermission(scope)`).
@@ -113,6 +113,21 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
 - **Errores** (`roleAssignmentErrorMessage`): texto propio para `RBAC_LAST_ADMIN`, `RBAC_PRIVILEGE_ESCALATION`,
   `RBAC_SCOPE_MISMATCH` y `NOT_FOUND`; `ErrorState` con folio, sin toast. El estado se descarta si cambia la sesión o la membresía.
 
+## Auditoría de roles (FE-05-006)
+
+- `/app/roles/auditoria` (`RolesAuditPage` → `AuditEventsTable`), solo en tenant: `audit:read` no existe en plataforma. Se
+  llega con «Ver auditoría» en `RolesPage`, visible solo con ese permiso; no hay entrada en el menú (FE-05-008).
+- **Dependiente de 12-audit**: `GET /audit-events?resourceType=role&limit&cursor` no existe todavía. La forma de `AuditEvent`
+  y los nombres de acción (`auditActionLabel`) son provisionales; una acción desconocida se muestra en crudo. Si el Gateway
+  responde `404` o `501` → «Auditoría no disponible», sin «Reintentar».
+- **Falla cerrada**: sin `audit:read` confirmado, o sin un tenant que coincida en la sesión y en el contexto efectivo, la tabla
+  no se monta y no se pide la lista. Un `403` de la lista oculta también las páginas ya cargadas.
+- **Datos**: solo los 8 campos del tipo; el adaptador REST descarta cualquier otro antes de la caché. `actorId` y `resourceId`
+  se muestran tal cual. `useAuditEvents` descarta los eventos de otro `tenantId` (defensa en profundidad).
+- **Zona horaria (provisional)**: la sesión aún no trae `timeZone`. `useSessionTimeZone` usa la del navegador (UTC si no es un
+  identificador IANA válido) y la vista indica cuál se aplica. Es el único punto que cambiar cuando la sesión la incluya.
+- El mock trae eventos fijos (`MOCK_AUDIT_EVENTS`): crear o editar roles en el mock no añade eventos.
+
 ## Mock vs real
 
 - **Por defecto `mock`**: `RbacApiProvider` crea `createMockRbacApi({ session })` con la sesión mock de
@@ -136,7 +151,7 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
 
 | Rol de sesión | Contexto | Permisos |
 |---|---|---|
-| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create`, `role-assignments:read`/`create`/`delete` |
+| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create`, `role-assignments:read`/`create`/`delete`, `audit:read` |
 | `superadmin` | `platform` | `platform-roles:read`, `platform-permissions:read` (solo roles/catálogo de plataforma) |
 | `employee` | `self` | ninguno |
 

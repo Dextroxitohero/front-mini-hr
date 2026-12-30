@@ -1,5 +1,5 @@
 export { RBAC_DATA_SOURCE, RBAC_MOCK_LATENCY_MS, type RbacDataSource } from './data-source';
-export { effectivePermissionsKey, permissionKeys, roleAssignmentKeys, roleKeys } from './query-keys';
+export { auditEventKeys, effectivePermissionsKey, permissionKeys, roleAssignmentKeys, roleKeys } from './query-keys';
 export { createRestRbacApi, type RbacApi, type RbacRequestOptions } from './rbac-api';
 export {
   RBAC_ERROR_CODES,
@@ -7,6 +7,7 @@ export {
   RBAC_PERMISSIONS,
   ROLE_DESCRIPTION_MAX_LENGTH,
   ROLE_NAME_MAX_LENGTH,
+  auditReadPermission,
   permissionsReadPermission,
   roleAssignmentsCreatePermission,
   roleAssignmentsDeletePermission,
@@ -15,6 +16,9 @@ export {
   rolesDeletePermission,
   rolesReadPermission,
   rolesUpdatePermission,
+  type AuditEvent,
+  type AuditEventListParams,
+  type AuditResourceType,
   type AuthorizationContext,
   type AuthorizationContextRole,
   type AuthorizationScope,

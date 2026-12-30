@@ -82,6 +82,33 @@ export interface PermissionCatalog {
   items: Permission[];
 }
 
+/**
+ * Tipo de recurso por el que se filtra `GET /audit-events` (§11.2). La vista de FE-05-006 solo pide `role`, que cubre roles,
+ * sus permisos y sus asignaciones.
+ */
+export type AuditResourceType = 'role';
+
+/**
+ * Evento de auditoría (§11.2). **Provisional**: el endpoint depende de 12-audit, que fijará la forma definitiva. No lleva
+ * valores anteriores ni nuevos, cuerpos de petición ni datos personales; la UI tampoco muestra nada fuera de este tipo.
+ */
+export interface AuditEvent {
+  id: OpaqueId;
+  occurredAt: IsoInstant;
+  actorId: OpaqueId;
+  /** Texto abierto: los nombres de acción son provisionales hasta 12-audit (ver `auditActionLabel`). */
+  action: string;
+  resourceType: string;
+  resourceId: OpaqueId;
+  tenantId: OpaqueId;
+  requestId: string;
+}
+
+/** Consulta de `GET /audit-events` (§11.2). El contrato no define `sort`: el orden lo decide el backend. */
+export interface AuditEventListParams extends Pick<PaginationParams, 'limit' | 'cursor'> {
+  resourceType: AuditResourceType;
+}
+
 /** Campos de orden permitidos en `GET /roles` (§11.2). */
 export type RoleSortField = 'name' | 'createdAt';
 
@@ -130,6 +157,7 @@ export const RBAC_PERMISSIONS = {
   roleAssignmentsRead: 'role-assignments:read',
   roleAssignmentsCreate: 'role-assignments:create',
   roleAssignmentsDelete: 'role-assignments:delete',
+  auditRead: 'audit:read',
 } as const satisfies Record<string, PermissionKey>;
 
 /**
@@ -178,6 +206,14 @@ export function roleAssignmentsCreatePermission(scope: AuthorizationScope): Perm
 
 export function roleAssignmentsDeletePermission(scope: AuthorizationScope): PermissionKey | null {
   return scope === 'platform' ? null : RBAC_PERMISSIONS.roleAssignmentsDelete;
+}
+
+/**
+ * Permiso para ver la auditoría (`GET /audit-events`). `audit:read` existe solo en el ámbito tenant: no hay
+ * `platform-audit:read`, y en `self` tampoco aplica.
+ */
+export function auditReadPermission(scope: AuthorizationScope): PermissionKey | null {
+  return scope === 'tenant' ? RBAC_PERMISSIONS.auditRead : null;
 }
 
 /** Códigos de error del módulo (§11.3). */

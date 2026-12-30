@@ -18,6 +18,7 @@ import {
   RBAC_ERROR_STATUS,
   ROLE_DESCRIPTION_MAX_LENGTH,
   ROLE_NAME_MAX_LENGTH,
+  auditReadPermission,
   permissionsReadPermission,
   roleAssignmentsCreatePermission,
   roleAssignmentsDeletePermission,
@@ -26,6 +27,7 @@ import {
   rolesDeletePermission,
   rolesReadPermission,
   rolesUpdatePermission,
+  type AuditEvent,
   type AuthorizationContext,
   type PermissionKey,
   type Role,
@@ -34,6 +36,7 @@ import {
   type RoleUpdateInput,
 } from '../api/types';
 import {
+  MOCK_AUDIT_EVENTS,
   MOCK_EFFECTIVE_PERMISSIONS,
   MOCK_MEMBERSHIPS,
   MOCK_PERMISSIONS,
@@ -70,6 +73,8 @@ export interface MockRbacApiOptions {
   assignments?: readonly RoleAssignment[];
   /** Membresías conocidas por el "servidor" (por defecto `MOCK_MEMBERSHIPS`); otra → `404 NOT_FOUND`. */
   memberships?: readonly MockMembership[];
+  /** Eventos de auditoría (por defecto `MOCK_AUDIT_EVENTS`). Las mutaciones del mock no añaden ninguno. */
+  auditEvents?: readonly AuditEvent[];
   /** Fuerza un error en una o varias operaciones. */
   failures?: Partial<Record<RbacMockOperation, RbacMockFailure>>;
 }
@@ -183,12 +188,33 @@ function validateRoleInput(input: RoleUpdateInput, { nameRequired }: { nameRequi
   return details;
 }
 
+/** Página §6 con cursor opaco; `limit` o `cursor` inválidos → `400 VALIDATION_FAILED`. */
+function paginate<T>(all: readonly T[], { limit = PAGINATION_DEFAULT_LIMIT, cursor }: { limit?: number; cursor?: string }): PaginatedResponse<T> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > PAGINATION_MAX_LIMIT) {
+    throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details: [{ field: 'limit', issue: 'out_of_range' }] });
+  }
+  let offset = 0;
+  if (cursor !== undefined) {
+    offset = cursor.startsWith(CURSOR_PREFIX) ? Number(cursor.slice(CURSOR_PREFIX.length)) : Number.NaN;
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details: [{ field: 'cursor', issue: 'invalid' }] });
+    }
+  }
+  const nextOffset = offset + limit;
+  const hasMore = nextOffset < all.length;
+  return {
+    items: all.slice(offset, nextOffset),
+    page: { limit, nextCursor: hasMore ? `${CURSOR_PREFIX}${nextOffset}` : null, hasMore },
+  };
+}
+
 export function createMockRbacApi({
   session,
   latencyMs = 0,
   roles: initialRoles = MOCK_ROLES,
   assignments: initialAssignments = MOCK_ROLE_ASSIGNMENTS,
   memberships = MOCK_MEMBERSHIPS,
+  auditEvents = MOCK_AUDIT_EVENTS,
   failures = {},
 }: MockRbacApiOptions): RbacApi {
   // Estado en memoria de esta instancia (el "servidor" simulado).
@@ -272,32 +298,19 @@ export function createMockRbacApi({
       const context = await begin('listRoles', options);
       requirePermission(context, rolesReadPermission(context.scope));
 
-      const limit = params.limit ?? PAGINATION_DEFAULT_LIMIT;
-      if (!Number.isInteger(limit) || limit < 1 || limit > PAGINATION_MAX_LIMIT) {
-        throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details: [{ field: 'limit', issue: 'out_of_range' }] });
-      }
-      let offset = 0;
-      if (params.cursor !== undefined) {
-        offset = params.cursor.startsWith(CURSOR_PREFIX) ? Number(params.cursor.slice(CURSOR_PREFIX.length)) : Number.NaN;
-        if (!Number.isInteger(offset) || offset < 0) {
-          throw createMockError({ status: 400, code: 'VALIDATION_FAILED', details: [{ field: 'cursor', issue: 'invalid' }] });
-        }
-      }
-
       const visible = roles
         .filter((role) => isVisibleIn(context, role))
         .filter((role) => params.type === undefined || role.type === params.type)
         .sort(compareRoles(params.sort));
 
-      const items = visible.slice(offset, offset + limit).map((role) => {
+      const { items, page } = paginate(visible, params);
+      const summaries = items.map((role) => {
         // La lista no incluye `permissionKeys` (§11.1: solo en el detalle).
         const copy: Role = { ...role };
         delete copy.permissionKeys;
         return copy;
       });
-      const nextOffset = offset + limit;
-      const hasMore = nextOffset < visible.length;
-      return { items, page: { limit, nextCursor: hasMore ? `${CURSOR_PREFIX}${nextOffset}` : null, hasMore } };
+      return { items: summaries, page };
     },
 
     async getRole(roleId, options = {}) {
@@ -465,6 +478,17 @@ export function createMockRbacApi({
         throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_LAST_ADMIN, code: 'RBAC_LAST_ADMIN' });
       }
       assignments = assignments.filter((item) => !isTarget(item));
+    },
+
+    async listAuditEvents({ resourceType, limit, cursor }, options = {}) {
+      const context = await begin('listAuditEvents', options);
+      requirePermission(context, auditReadPermission(context.scope));
+      // Lo más reciente primero, con desempate por id (§6). Solo eventos del tenant de la sesión.
+      const visible = auditEvents
+        .filter((event) => event.tenantId === context.tenantId && event.resourceType === resourceType)
+        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
+      const { items, page } = paginate(visible, { limit, cursor });
+      return { items: items.map((event) => ({ ...event })), page };
     },
   };
 }

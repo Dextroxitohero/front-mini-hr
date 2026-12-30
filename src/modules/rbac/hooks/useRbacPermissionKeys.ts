@@ -1,5 +1,6 @@
 import { usePermissionScope } from '@/shared/auth';
 import {
+  auditReadPermission,
   permissionsReadPermission,
   roleAssignmentsCreatePermission,
   roleAssignmentsDeletePermission,
@@ -28,5 +29,6 @@ export function useRbacPermissionKeys() {
     roleAssignmentsRead: keyFor(roleAssignmentsReadPermission),
     roleAssignmentsCreate: keyFor(roleAssignmentsCreatePermission),
     roleAssignmentsDelete: keyFor(roleAssignmentsDeletePermission),
+    auditRead: keyFor(auditReadPermission),
   };
 }

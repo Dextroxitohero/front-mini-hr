@@ -5,7 +5,7 @@ import { MockLoginPage } from './pages/MockLoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { RequireAccess } from './RequireAccess';
-import { RolesRoute } from '@/modules/rbac';
+import { RolesAuditRoute, RolesRoute } from '@/modules/rbac';
 
 /**
  * Árbol de rutas. Públicas: /login. Protegidas por ámbito, cada una con su layout:
@@ -42,6 +42,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <PlaceholderPage title="Panel de la empresa" /> },
       { path: 'empleados', element: <PlaceholderPage title="Empleados" /> },
       { path: 'roles', element: <RolesRoute /> },
+      { path: 'roles/auditoria', element: <RolesAuditRoute /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

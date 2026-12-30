@@ -6,6 +6,7 @@ import type { ApiErrorCode, ApiErrorEnvelope } from '@/shared/api';
 import type { MockRole } from '@/shared/auth';
 import {
   RBAC_ERROR_STATUS,
+  type AuditEvent,
   type Permission,
   type PermissionKey,
   type RbacErrorCode,
@@ -36,6 +37,7 @@ export const MOCK_PERMISSIONS: readonly Permission[] = [
   { key: 'role-assignments:read', resource: 'role-assignments', action: 'read', scope: 'tenant', description: 'Ver asignaciones de roles' },
   { key: 'role-assignments:create', resource: 'role-assignments', action: 'create', scope: 'tenant', description: 'Asignar roles a membresías' },
   { key: 'role-assignments:delete', resource: 'role-assignments', action: 'delete', scope: 'tenant', description: 'Revocar roles de membresías' },
+  { key: 'audit:read', resource: 'audit', action: 'read', scope: 'tenant', description: 'Ver los eventos de auditoría del tenant' },
   { key: 'employees:read', resource: 'employees', action: 'read', scope: 'company', description: 'Ver empleados de la empresa' },
   { key: 'profile:read', resource: 'profile', action: 'read', scope: 'self', description: 'Ver mi perfil' },
 ];
@@ -74,9 +76,10 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
       'role-assignments:read',
       'role-assignments:create',
       'role-assignments:delete',
+      'audit:read',
       'employees:read',
     ],
-    permissionCount: 9,
+    permissionCount: 10,
     createdAt: CREATED,
     updatedAt: CREATED,
   },
@@ -172,11 +175,64 @@ export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
   { membershipId: 'mock-membership-supervisor', roleId: 'role-tenant-supervisor', assignedAt: UPDATED, assignedBy: 'mock-tenant-admin' },
 ];
 
+/** Acciones provisionales hasta 12-audit y una que la UI no conoce, para ver que se muestra en crudo. */
+const AUDIT_MOCK_ACTIONS: readonly (readonly [action: string, resourceId: string])[] = [
+  ['role.created', 'role-tenant-supervisor'],
+  ['role.permissions.replaced', 'role-tenant-supervisor'],
+  ['role-assignment.created', 'role-tenant-supervisor'],
+  ['role.created', 'role-tenant-payroll'],
+  ['role.updated', 'role-tenant-payroll'],
+  ['role-assignment.created', 'role-tenant-payroll'],
+  ['role-assignment.deleted', 'role-tenant-payroll'],
+  ['role.deleted', 'mock-role-deleted'],
+  ['role.archived', 'mock-role-deleted'],
+];
+
+function buildAuditEvents(count: number): readonly AuditEvent[] {
+  return Array.from({ length: count }, (_, index) => {
+    const [action, resourceId] = AUDIT_MOCK_ACTIONS[index % AUDIT_MOCK_ACTIONS.length]!;
+    const number = String(index + 1).padStart(3, '0');
+    return {
+      id: `mock-audit-${number}`,
+      occurredAt: new Date(Date.UTC(2026, 11, 1, 15, 0) + index * 7 * 3_600_000).toISOString(),
+      actorId: 'mock-tenant-admin',
+      action,
+      resourceType: 'role',
+      resourceId,
+      tenantId: MOCK_TENANT_ID,
+      requestId: `mock-req-${number}`,
+    };
+  });
+}
+
+function withOtherTenantEvent(events: readonly AuditEvent[]): readonly AuditEvent[] {
+  return [
+    ...events,
+    {
+      id: 'mock-audit-other-tenant',
+      occurredAt: UPDATED,
+      actorId: 'mock-other-tenant-admin',
+      action: 'role.created',
+      resourceType: 'role',
+      resourceId: 'role-other-tenant-auditor',
+      tenantId: MOCK_OTHER_TENANT_ID,
+      requestId: 'mock-req-other-tenant',
+    },
+  ];
+}
+
+/**
+ * Eventos de auditoría mock (§11.2, forma provisional hasta 12-audit): más de una página del tenant mock y uno de otro
+ * tenant que nunca debe verse. Son fijos: las mutaciones del mock no generan eventos. Llamadas puras, como `MOCK_ROLES`.
+ */
+export const MOCK_AUDIT_EVENTS: readonly AuditEvent[] = /* @__PURE__ */ withOtherTenantEvent(/* @__PURE__ */ buildAuditEvents(27));
+
 /**
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
  * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007);
- *   crear roles personalizados (FE-05-002); ver, asignar y revocar roles de membresías (FE-05-004). A propósito no
+ *   crear roles personalizados (FE-05-002); ver, asignar y revocar roles de membresías (FE-05-004); ver la auditoría
+ *   (FE-05-006). A propósito no
  *   incluye todo el catálogo (`employees:read`, `profile:read`): permite probar la regla 6 (sin escalamiento).
  * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
@@ -192,6 +248,7 @@ export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly Perm
     'role-assignments:read',
     'role-assignments:create',
     'role-assignments:delete',
+    'audit:read',
   ],
   superadmin: ['platform-roles:read', 'platform-permissions:read'],
   employee: [],
