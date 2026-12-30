@@ -4,8 +4,8 @@ import { HomeRedirect } from './pages/HomeRedirect';
 import { MockLoginPage } from './pages/MockLoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
-import { RequireAccess } from './RequireAccess';
-import { RolesAuditRoute, RolesRoute } from '@/modules/rbac';
+import { ProtectedArea } from './ProtectedArea';
+import { RolesAuditPage, RolesPage } from '@/modules/rbac';
 
 /**
  * Árbol de rutas. Públicas: /login. Protegidas por ámbito, cada una con su layout:
@@ -20,38 +20,38 @@ export const routes: RouteObject[] = [
   {
     path: '/admin',
     element: (
-      <RequireAccess scopes={['platform']} anyRole={['superadmin']}>
+      <ProtectedArea scopes={['platform']} anyRole={['superadmin']}>
         <PlatformLayout />
-      </RequireAccess>
+      </ProtectedArea>
     ),
     children: [
       { index: true, element: <PlaceholderPage title="Panel de plataforma" /> },
       { path: 'tenants', element: <PlaceholderPage title="Tenants" /> },
-      { path: 'roles', element: <RolesRoute /> },
+      { path: 'roles', element: <RolesPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
   {
     path: '/app',
     element: (
-      <RequireAccess scopes={['tenant']} anyRole={['tenant_admin']}>
+      <ProtectedArea scopes={['tenant']} anyRole={['tenant_admin']}>
         <TenantLayout />
-      </RequireAccess>
+      </ProtectedArea>
     ),
     children: [
       { index: true, element: <PlaceholderPage title="Panel de la empresa" /> },
       { path: 'empleados', element: <PlaceholderPage title="Empleados" /> },
-      { path: 'roles', element: <RolesRoute /> },
-      { path: 'roles/auditoria', element: <RolesAuditRoute /> },
+      { path: 'roles', element: <RolesPage /> },
+      { path: 'roles/auditoria', element: <RolesAuditPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
   {
     path: '/me',
     element: (
-      <RequireAccess scopes={['self']} anyRole={['employee']}>
+      <ProtectedArea scopes={['self']} anyRole={['employee']}>
         <EmployeeLayout />
-      </RequireAccess>
+      </ProtectedArea>
     ),
     children: [
       { index: true, element: <PlaceholderPage title="Mi portal" /> },

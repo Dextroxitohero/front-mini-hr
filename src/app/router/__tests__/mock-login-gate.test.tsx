@@ -1,10 +1,9 @@
 import { screen } from '@testing-library/react';
-import { AppRoutes } from '@/app/router';
+import { renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { MOCK_SESSIONS } from '@/shared/auth';
 import type { PublicConfig } from '@/shared/config';
 import * as runtime from '@/shared/config/runtime';
 import { testPublicConfig } from '@/test/config-runtime.mock';
-import { renderInRouter } from '@/test/render';
 
 const MOCK_BUTTON = /entrar como/i;
 
@@ -22,7 +21,7 @@ describe('bloqueo del login mock', () => {
     beforeEach(() => setAppEnv('production'));
 
     it('/login no ofrece ningún botón "Entrar como…"', async () => {
-      const { location } = renderInRouter(<AppRoutes />, { initialPath: '/login' });
+      const { location } = renderAppRoutes({ initialPath: '/login' });
 
       expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument();
       expect(screen.getByText('El inicio de sesión todavía no está disponible.')).toBeInTheDocument();
@@ -35,7 +34,7 @@ describe('bloqueo del login mock', () => {
     it.each(['/app', '/admin', '/me'])(
       'una ruta protegida (%s) sin sesión acaba en /login sin forma de crear sesión mock',
       async (path) => {
-        const { location } = renderInRouter(<AppRoutes />, { initialPath: path });
+        const { location } = renderAppRoutes({ initialPath: path });
 
         expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument();
         expect(location.current?.pathname).toBe('/login');
@@ -58,7 +57,7 @@ describe('bloqueo del login mock', () => {
 
     it('/login no ofrece botones aunque appEnv no sea production', async () => {
       setAppEnv('development');
-      renderInRouter(<AppRoutes />, { initialPath: '/login' });
+      renderAppRoutes({ initialPath: '/login' });
 
       expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: MOCK_BUTTON })).not.toBeInTheDocument();
@@ -69,7 +68,7 @@ describe('bloqueo del login mock', () => {
     beforeEach(() => setAppEnv(appEnv));
 
     it('/login ofrece las tres identidades y entrar crea la sesión', async () => {
-      const { location, user } = renderInRouter(<AppRoutes />, { initialPath: '/login' });
+      const { location, user } = renderAppRoutes({ initialPath: '/login' });
 
       expect(await screen.findByRole('heading', { name: 'Iniciar sesión (mock)' })).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: MOCK_BUTTON })).toHaveLength(3);

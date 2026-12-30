@@ -30,7 +30,7 @@ describe('ruta protegida de roles', () => {
     const { user, location } = renderRoute('/app');
     const nav = await screen.findByRole('navigation', { name: 'Navegación de Empresa' });
 
-    await user.click(within(nav).getByRole('link', { name: 'Roles' }));
+    await user.click(await within(nav).findByRole('link', { name: 'Roles' }));
 
     expect(location.current?.pathname).toBe('/app/roles');
     expect(await screen.findByRole('heading', { level: 1, name: 'Roles' })).toBeInTheDocument();

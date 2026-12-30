@@ -44,9 +44,7 @@ export {
   type RoleServerErrorMapping,
 } from './components/role-form-validation';
 export { RolesAuditPage } from './pages/RolesAuditPage';
-export { RolesAuditRoute } from './pages/RolesAuditRoute';
 export { AuditEventsTable, type AuditEventsTableProps } from './pages/AuditEventsTable';
 export { RolesPage } from './pages/RolesPage';
-export { RolesRoute } from './pages/RolesRoute';
 export { RolesTable, type RolesTableProps } from './pages/RolesTable';
 // Los mocks viven en '@/modules/rbac/mocks' y no se re-exportan aquí.

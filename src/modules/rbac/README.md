@@ -13,8 +13,12 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | `mocks/` | `createMockRbacApi` (backend en memoria) y fixtures tipados, incluidos envelopes de error. |
 | `context/` | `RbacApiProvider` / `useRbacApi`: inyección del adaptador; `mock-availability.ts`: puerta de build del mock. |
 | `hooks/` | `useEffectivePermissions` (consulta `GET /permissions/effective`), `usePermissionsGate` (carga, error o contexto para una pantalla), `useRbacPermissionKeys` (claves del ámbito activo), `useRolesList` (`GET /roles`, cursor §6), `useCreateRole`, `useUpdateRole`/`useDeleteRole` (mutaciones; editar/eliminar rechazan roles `system` sin llamar al adaptador). |
-| `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `RolesRoute` (entrada de ruta). |
+| `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `RolesAuditPage`. |
 | `components/RoleForm.tsx`, `components/role-form-validation.ts` | Formulario crear/editar (FE-05-002) con `FormField`; validación de cliente y mapeo de errores del servidor a campos. |
+
+`RbacApiProvider` se monta una sola vez por ámbito, por encima del layout y dentro de `RequireAccess`
+(`src/app/router/ProtectedArea.tsx`, FE-05-008): el menú y las páginas comparten adaptador y consulta de permisos. El menú
+filtra sus entradas por `permission` (`src/app/layouts/nav.ts`); es solo UX, cada página vuelve a comprobar el permiso.
 
 Rutas: `/app/roles` y `/app/roles/auditoria` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `superadmin`), detrás de
 `RequireAccess`. Dentro, la tabla exige el permiso de lectura de roles **del ámbito del contexto**
@@ -116,18 +120,18 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
 ## Auditoría de roles (FE-05-006)
 
 - `/app/roles/auditoria` (`RolesAuditPage` → `AuditEventsTable`), solo en tenant: `audit:read` no existe en plataforma. Se
-  llega con «Ver auditoría» en `RolesPage`, visible solo con ese permiso; no hay entrada en el menú (FE-05-008).
+  llega con «Ver auditoría» en `RolesPage`, visible solo con ese permiso; no hay entrada en el menú (decisión de FE-05-008).
 - **Dependiente de 12-audit**: `GET /audit-events?resourceType=role&limit&cursor` no existe todavía. La forma de `AuditEvent`
   y los nombres de acción (`auditActionLabel`) son provisionales; una acción desconocida se muestra en crudo. Si el Gateway
   responde `404` o `501`, también con filas ya cargadas → «Auditoría no disponible», sin filas ni «Reintentar».
 - **Falla cerrada**: sin `audit:read` confirmado, o sin un tenant que coincida en la sesión y en el contexto efectivo, la tabla
   no se monta y no se pide la lista. Un `403` de la lista (por `status` o por `code`) borra de la caché las
-  páginas ya cargadas: un error posterior no las recupera, solo una respuesta correcta.
+  páginas ya cargadas y no se reintenta: ni un error posterior ni una cancelación las recuperan, solo una respuesta correcta.
 - **Datos**: solo los 8 campos del tipo; REST y mock descartan cualquier otro antes de la caché (`toAuditEvent`). `actorId` y `resourceId`
   se muestran tal cual. `useAuditEvents` descarta los eventos de otro `tenantId` (defensa en profundidad) y los `id`
   repetidos entre páginas.
 - **Paginación**: al cargar más, el foco va a la primera fila nueva (o al contenedor si no hay ninguna) y se anuncia cuántas
-  son. Al reintentar con filas cargadas se muestra la carga, y un segundo clic reutiliza la petición en curso.
+  son; el anuncio se borra al empezar una recarga o con un `403`. Al reintentar con filas cargadas se muestra la carga, y un segundo clic reutiliza la petición en curso.
 - **Zona horaria (provisional)**: la sesión aún no trae `timeZone`. `useSessionTimeZone` usa la del navegador (UTC si no es un
   identificador IANA válido) y la vista indica cuál se aplica. Es el único punto que cambiar cuando la sesión la incluya.
 - El mock trae eventos fijos (`MOCK_AUDIT_EVENTS`): crear o editar roles en el mock no añade eventos.

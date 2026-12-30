@@ -1,8 +1,7 @@
-import { act, screen, within } from '@testing-library/react';
-import { AppRoutes } from '@/app/router';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { MOCK_SESSIONS } from '@/shared/auth';
 import { initialUiState, useUiStore } from '@/shared/state';
-import { renderInRouter } from '@/test/render';
 
 beforeEach(() => {
   localStorage.clear();
@@ -15,16 +14,14 @@ describe('layouts por ámbito', () => {
     ['tenantAdmin', '/app', 'Empresa', ['Inicio', 'Empleados', 'Roles']],
     ['employee', '/me', 'Mi portal', ['Inicio', 'Mi perfil']],
   ] as const)('%s ve el layout "%s" con sus landmarks y navegación', async (id, path, area, links) => {
-    renderInRouter(<AppRoutes />, { initialPath: path, session: MOCK_SESSIONS[id] });
+    renderAppRoutes({ initialPath: path, session: MOCK_SESSIONS[id] });
 
     expect(await screen.findByRole('banner')).toHaveTextContent(`Mini HR · ${area}`);
     expect(screen.getAllByRole('main')).toHaveLength(1);
 
     const nav = screen.getByRole('navigation', { name: `Navegación de ${area}` });
-    const names = within(nav)
-      .getAllByRole('link')
-      .map((link) => link.textContent);
-    expect(names).toEqual(links);
+    // Las entradas con permiso aparecen al confirmarse los permisos efectivos.
+    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(links));
     expect(within(nav).getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('session-name')).toHaveTextContent(MOCK_SESSIONS[id].displayName);
   });
@@ -32,7 +29,7 @@ describe('layouts por ámbito', () => {
 
 describe('AppShell accesible', () => {
   it('el primer elemento enfocable es "Saltar al contenido" y apunta al <main>', async () => {
-    const { user } = renderInRouter(<AppRoutes />, { initialPath: '/app', session: MOCK_SESSIONS.tenantAdmin });
+    const { user } = renderAppRoutes({ initialPath: '/app', session: MOCK_SESSIONS.tenantAdmin });
     await screen.findByRole('banner');
 
     await user.tab();
@@ -43,7 +40,7 @@ describe('AppShell accesible', () => {
   });
 
   it('al navegar marca el enlace activo y mueve el foco al contenido', async () => {
-    const { user, location } = renderInRouter(<AppRoutes />, {
+    const { user, location } = renderAppRoutes({
       initialPath: '/app',
       session: MOCK_SESSIONS.tenantAdmin,
     });
@@ -59,7 +56,7 @@ describe('AppShell accesible', () => {
   });
 
   it('el menú móvil se abre como diálogo, se cierra con Escape y refleja aria-expanded', async () => {
-    const { user } = renderInRouter(<AppRoutes />, { initialPath: '/me', session: MOCK_SESSIONS.employee });
+    const { user } = renderAppRoutes({ initialPath: '/me', session: MOCK_SESSIONS.employee });
     const trigger = await screen.findByRole('button', { name: 'Abrir menú' });
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
@@ -76,7 +73,7 @@ describe('AppShell accesible', () => {
   });
 
   it('navegar desde el menú móvil lo cierra', async () => {
-    const { user, location } = renderInRouter(<AppRoutes />, { initialPath: '/me', session: MOCK_SESSIONS.employee });
+    const { user, location } = renderAppRoutes({ initialPath: '/me', session: MOCK_SESSIONS.employee });
     await user.click(await screen.findByRole('button', { name: 'Abrir menú' }));
     const dialog = await screen.findByRole('dialog', { name: 'Menú' });
 
@@ -88,7 +85,7 @@ describe('AppShell accesible', () => {
 
   it('el botón de tema alterna claro → oscuro → sistema', async () => {
     act(() => useUiStore.getState().setThemePreference('light'));
-    const { user } = renderInRouter(<AppRoutes />, { initialPath: '/me', session: MOCK_SESSIONS.employee });
+    const { user } = renderAppRoutes({ initialPath: '/me', session: MOCK_SESSIONS.employee });
 
     await user.click(await screen.findByRole('button', { name: /^Tema claro/ }));
     expect(useUiStore.getState().themePreference).toBe('dark');
@@ -98,7 +95,7 @@ describe('AppShell accesible', () => {
   });
 
   it('cerrar sesión desde la cabecera vuelve a /login', async () => {
-    const { user, location } = renderInRouter(<AppRoutes />, { initialPath: '/admin', session: MOCK_SESSIONS.superadmin });
+    const { user, location } = renderAppRoutes({ initialPath: '/admin', session: MOCK_SESSIONS.superadmin });
 
     await user.click(await screen.findByRole('button', { name: 'Cerrar sesión' }));
 
@@ -107,7 +104,7 @@ describe('AppShell accesible', () => {
   });
 
   it('una subruta desconocida muestra "no encontrada" dentro del layout', async () => {
-    renderInRouter(<AppRoutes />, { initialPath: '/app/no-existe', session: MOCK_SESSIONS.tenantAdmin });
+    renderAppRoutes({ initialPath: '/app/no-existe', session: MOCK_SESSIONS.tenantAdmin });
 
     expect(await screen.findByRole('heading', { name: 'Página no encontrada' })).toBeInTheDocument();
     expect(screen.getByRole('banner')).toBeInTheDocument();

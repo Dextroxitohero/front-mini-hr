@@ -1,17 +1,18 @@
 import { LogOut, Menu } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router';
-import { useSession } from '@/shared/auth';
+import { useEffectivePermissionsState, useSession } from '@/shared/auth';
 import { useUiStore } from '@/shared/state';
 import { Button } from '@/shared/ui/components/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/shared/ui/components/sheet';
-import type { NavItem } from './nav';
+import { visibleNavItems, type NavItem } from './nav';
 import { SidebarNav } from './SidebarNav';
 import { ThemeToggle } from './ThemeToggle';
 
 export interface AppShellProps {
   /** Nombre del ámbito mostrado junto a la marca (p. ej. "Plataforma"). */
   areaLabel: string;
+  /** Entradas del ámbito; se muestran solo las que permiten los permisos efectivos. */
   navItems: readonly NavItem[];
 }
 
@@ -23,6 +24,7 @@ const MAIN_ID = 'contenido-principal';
  */
 export function AppShell({ areaLabel, navItems }: AppShellProps) {
   const { session, signOut } = useSession();
+  const visibleItems = visibleNavItems(navItems, useEffectivePermissionsState());
   const sidebarOpen = useUiStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUiStore((state) => state.setSidebarOpen);
   const location = useLocation();
@@ -81,7 +83,7 @@ export function AppShell({ areaLabel, navItems }: AppShellProps) {
 
       <div className="flex flex-1">
         <aside className="hidden w-60 shrink-0 border-r bg-sidebar p-3 text-sidebar-foreground md:block">
-          <SidebarNav items={navItems} label={navLabel} />
+          <SidebarNav items={visibleItems} label={navLabel} />
         </aside>
 
         <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
@@ -90,7 +92,7 @@ export function AppShell({ areaLabel, navItems }: AppShellProps) {
               <SheetTitle>Menú</SheetTitle>
               <SheetDescription className="sr-only">{navLabel}</SheetDescription>
             </SheetHeader>
-            <SidebarNav items={navItems} label={navLabel} onNavigate={() => setSidebarOpen(false)} />
+            <SidebarNav items={visibleItems} label={navLabel} onNavigate={() => setSidebarOpen(false)} />
           </SheetContent>
         </Sheet>
 
