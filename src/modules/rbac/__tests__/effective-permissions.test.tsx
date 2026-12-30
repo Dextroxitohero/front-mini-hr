@@ -102,7 +102,7 @@ describe('permisos efectivos del módulo en usePermission/<Can> (FE-05-005)', ()
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('RolesPage: una respuesta null deniega el acceso sin romper la pantalla', async () => {
+  it('RolesPage: una respuesta null deniega el acceso y muestra el error sin romper la pantalla', async () => {
     const api = createMockRbacApi({ session: tenantAdmin });
     jest.spyOn(api, 'getEffectivePermissions').mockResolvedValue(null as unknown as AuthorizationContext);
     renderWithQueryClient(
@@ -112,7 +112,8 @@ describe('permisos efectivos del módulo en usePermission/<Can> (FE-05-005)', ()
         </RbacApiProvider>
       </SessionProvider>,
     );
-    expect(await screen.findByText('No tienes permiso para ver los roles.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos verificar tus permisos');
+    expect(screen.queryByText(/No tienes permiso/)).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });

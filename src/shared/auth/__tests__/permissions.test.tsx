@@ -1,7 +1,8 @@
-import { keepPreviousData } from '@tanstack/react-query';
+import { keepPreviousData, onlineManager } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import { Link, MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient } from '@/shared/api/query/testing';
 import { Button } from '@/shared/ui/components/button';
 import {
@@ -320,6 +321,48 @@ describe('estados intermedios y respuestas mal formadas (FE-05-005-FIX)', () => 
   });
 });
 
+describe('sin conexión (FE-05-005-FIX2)', () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it.each([
+    ['la vuelve a conceder si se confirma', tenant('roles:read'), true],
+    ['no la concede si se retiró', tenant(), false],
+  ])('L-1: una recarga en pausa deniega aunque esté montado; al reconectar espera la respuesta y %s', async (_label, next, granted) => {
+    let resolve!: (value: GrantedPermissions) => void;
+    const queryFn = jest.fn(() => new Promise<GrantedPermissions>((done) => (resolve = done)));
+    const { wrapper, queryClient } = setup(queryFn);
+    queryClient.setQueryData(KEY, tenant('roles:read'));
+    const { container } = render(<Can permission="roles:read">uno</Can>, { wrapper });
+    expect(container).toHaveTextContent('uno');
+
+    onlineManager.setOnline(false);
+    act(() => void queryClient.invalidateQueries({ queryKey: KEY }));
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    expect(queryClient.getQueryState(KEY)?.fetchStatus).toBe('paused');
+    expect(queryFn).not.toHaveBeenCalled();
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    expect(container).toBeEmptyDOMElement();
+    await act(async () => resolve(next));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    if (granted) {
+      await waitFor(() => expect(container).toHaveTextContent('uno'));
+    } else {
+      expect(container).toBeEmptyDOMElement();
+    }
+  });
+
+  it('L-1: perder la conexión sin ninguna petición pendiente no retira lo confirmado', async () => {
+    const { wrapper, queryClient } = setup(never);
+    queryClient.setQueryData(KEY, tenant('roles:read'));
+    const { container } = render(<Can permission="roles:read">uno</Can>, { wrapper });
+    act(() => onlineManager.setOnline(false));
+    await act(async () => undefined);
+    expect(container).toHaveTextContent('uno');
+  });
+});
+
 describe('<Can>', () => {
   const REASON = 'No tienes permiso para eliminar roles.';
 
@@ -424,6 +467,70 @@ describe('<Can>', () => {
     expect(link).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(onClick).toHaveBeenCalled();
+  });
+
+  it.each<[string, 'link' | 'button', (onClick: () => void) => ReactElement<{ disabled?: boolean }>]>([
+    ['<a> suelto', 'link', (onClick) => <a href="#editar" onClick={onClick} onKeyDown={onClick}>Editar</a>],
+    ['<Link> suelto', 'link', (onClick) => <Link to="/editar" onClick={onClick}>Editar</Link>],
+    [
+      'asChild anidado',
+      'button',
+      (onClick) => (
+        <Button asChild>
+          <Button asChild onClick={onClick}>
+            <a href="#editar" aria-label="Editar" onClick={onClick}>
+              <svg aria-hidden="true" />
+            </a>
+          </Button>
+        </Button>
+      ),
+    ],
+    [
+      'asChild con el enlace más adentro',
+      'button',
+      (onClick) => (
+        <Button asChild>
+          <span>
+            <b>
+              <a href="#editar" onClick={onClick}>
+                Editar
+              </a>
+            </b>
+          </span>
+        </Button>
+      ),
+    ],
+  ])('L-2: deshabilitar %s no deja ningún enlace operable; con permiso queda intacto', async (_label, role, control) => {
+    const onClick = jest.fn();
+    const user = userEvent.setup();
+    const { wrapper, queryClient } = setup(() => Promise.resolve(tenant()));
+    const { container } = render(
+      <MemoryRouter>
+        <Can permission="roles:update" whenDenied="disable" reason="Sin permiso.">
+          {control(onClick)}
+        </Can>
+        <button>Siguiente</button>
+      </MemoryRouter>,
+      { wrapper },
+    );
+    expect(await screen.findByText('Sin permiso.')).toBeInTheDocument();
+    expect(container.querySelector('[href]')).toBeNull();
+    const denied = screen.getByRole(role, { name: 'Editar' });
+    expect(denied).toHaveAccessibleDescription('Sin permiso.');
+    if (role === 'link') {
+      expect(denied).toHaveAttribute('aria-disabled', 'true');
+    } else {
+      expect(denied).toBeDisabled();
+    }
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toHaveFocus();
+    denied.click();
+    expect(onClick).not.toHaveBeenCalled();
+
+    act(() => void queryClient.setQueryData(KEY, tenant('roles:update')));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Editar' })).toHaveAttribute('href'));
+    await user.tab({ shift: true });
+    expect(screen.getByRole('link', { name: 'Editar' })).toHaveFocus();
   });
 
   it.each([
