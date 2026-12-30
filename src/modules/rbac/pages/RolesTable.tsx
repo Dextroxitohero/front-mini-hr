@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { KeyRound, Lock, Pencil, Trash2 } from 'lucide-react';
 import type { ApiError } from '@/shared/api';
 import { toApiError } from '@/shared/api/query';
@@ -93,6 +93,9 @@ export function RolesTable({ canEdit = false, canDelete = false, onEditRole, onV
   const deleteRole = useDeleteRole();
   const [roleToDelete, setRoleToDelete] = useState<Role | null>(null);
   const [deleteFailure, setDeleteFailure] = useState<DeleteFailure | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  /** Botón «Eliminar» que abrió el diálogo; `null` tras eliminar, porque desaparece con la fila. */
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
   const apiError = error ? toApiError(error) : null;
 
   const showEdit = canEdit && onEditRole !== undefined;
@@ -127,7 +130,10 @@ export function RolesTable({ canEdit = false, canDelete = false, onEditRole, onV
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 aria-label={`Eliminar rol ${role.name}`}
-                onClick={() => setRoleToDelete(role)}
+                onClick={(event) => {
+                  deleteTrigger.current = event.currentTarget;
+                  setRoleToDelete(role);
+                }}
               >
                 <Trash2 aria-hidden="true" />
                 <span aria-hidden="true">Eliminar</span>
@@ -153,6 +159,7 @@ export function RolesTable({ canEdit = false, canDelete = false, onEditRole, onV
     setDeleteFailure(null);
     try {
       await deleteRole.mutateAsync(role);
+      deleteTrigger.current = null;
       notify.success('Rol eliminado', `«${role.name}» se eliminó.`);
     } catch (raw) {
       // Sin cambios locales: la fila permanece y la lista no se invalida. El toast lo emite el
@@ -166,7 +173,8 @@ export function RolesTable({ canEdit = false, canDelete = false, onEditRole, onV
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // Destino estable del foco al eliminar: existe aunque la tabla quede vacía, y no depende de la página.
+    <div ref={containerRef} role="group" aria-label="Lista de roles" tabIndex={-1} className="flex flex-col gap-4 outline-none">
       {deleteFailure ? (
         <ErrorState
           title={`No se pudo eliminar «${deleteFailure.roleName}»`}
@@ -213,6 +221,7 @@ export function RolesTable({ canEdit = false, canDelete = false, onEditRole, onV
         confirmLabel="Eliminar"
         destructive
         onConfirm={confirmDelete}
+        returnFocus={() => (deleteTrigger.current?.isConnected ? deleteTrigger.current : containerRef.current)}
       />
     </div>
   );

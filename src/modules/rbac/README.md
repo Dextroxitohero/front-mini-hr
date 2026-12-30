@@ -27,6 +27,8 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
   (`rolesUpdatePermission(scope)`, `rolesDeletePermission(scope)`). §11 no define `platform-roles:update/delete`:
   en plataforma devuelven `null` y la tabla es de **solo lectura** (ambigüedad abierta del contrato).
 - Roles `system`: sin botones; la celda indica «Protegido» con el motivo accesible (regla 4).
+- Al cerrar un `ConfirmDialog` de este módulo el foco vuelve al botón que lo abrió (`returnFocus`); si la acción tuvo
+  éxito, a la lista de roles (eliminar) o al título del panel (revocar).
 - Eliminar pide confirmación (`ConfirmDialog`); sin actualización optimista. Éxito → `notify.success` e invalida
   `roleKeys.lists()`. Error (`RBAC_SYSTEM_ROLE_IMMUTABLE`, `RBAC_ROLE_IN_USE`, `RBAC_LAST_ADMIN`, `NOT_FOUND`, `FORBIDDEN`…)
   → toast global (`meta.errorToast`) + `ErrorState` persistente con folio; la fila y la caché no cambian.

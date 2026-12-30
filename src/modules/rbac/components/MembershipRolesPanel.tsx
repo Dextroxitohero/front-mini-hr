@@ -87,7 +87,8 @@ function MembershipRoles({ membershipId, membershipLabel, context }: MembershipR
   const revokeRole = useRevokeRole();
   const [roleToRevoke, setRoleToRevoke] = useState<{ id: string; name: string } | null>(null);
   const [failure, setFailure] = useState<{ title: string; error: ApiError } | null>(null);
-  const focusAfterRevoke = useRef(false);
+  /** Botón «Revocar» que abrió el diálogo; `null` tras revocar, porque desaparece con el rol. */
+  const revokeTrigger = useRef<HTMLButtonElement | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -99,12 +100,13 @@ function MembershipRoles({ membershipId, membershipLabel, context }: MembershipR
   }, []);
 
   useEffect(() => {
-    // Al revocar desaparece el botón que abrió el diálogo: el foco pasa al título en lugar de perderse.
-    if (roleToRevoke === null && focusAfterRevoke.current) {
-      focusAfterRevoke.current = false;
+    // Tras un rechazo (p. ej. NOT_FOUND) se refrescan los datos y el botón que ya había recuperado el foco puede
+    // desaparecer: pasa al título. Si el usuario ya está en otro control, no se le quita.
+    if (failure && revokeTrigger.current?.isConnected === false && document.activeElement === document.body) {
+      revokeTrigger.current = null;
       headingRef.current?.focus();
     }
-  }, [roleToRevoke]);
+  }, [failure, assignments.data, canRevoke]);
 
   const confirmRevoke = async () => {
     if (!roleToRevoke) {
@@ -114,7 +116,7 @@ function MembershipRoles({ membershipId, membershipLabel, context }: MembershipR
     try {
       await revokeRole.mutateAsync({ membershipId, roleId: roleToRevoke.id });
       if (mounted.current) {
-        focusAfterRevoke.current = true;
+        revokeTrigger.current = null;
         notify.success('Rol revocado', `«${roleToRevoke.name}» ya no está asignado a ${membershipLabel}.`);
       }
     } catch (raw) {
@@ -140,7 +142,14 @@ function MembershipRoles({ membershipId, membershipLabel, context }: MembershipR
                 role={rolesList.roles.find((role) => role.id === roleId)}
                 // Solo se pide el detalle de un rol que no aparece en las páginas ya cargadas de la lista.
                 lookUp={canReadRoles && !rolesList.isPending}
-                onRevoke={canRevoke ? (name) => setRoleToRevoke({ id: roleId, name }) : undefined}
+                onRevoke={
+                  canRevoke
+                    ? (name, trigger) => {
+                        revokeTrigger.current = trigger;
+                        setRoleToRevoke({ id: roleId, name });
+                      }
+                    : undefined
+                }
               />
             ))}
           </ul>
@@ -203,6 +212,7 @@ function MembershipRoles({ membershipId, membershipLabel, context }: MembershipR
         confirmLabel="Revocar"
         destructive
         onConfirm={confirmRevoke}
+        returnFocus={() => (revokeTrigger.current?.isConnected ? revokeTrigger.current : headingRef.current)}
       />
     </section>
   );
@@ -212,7 +222,8 @@ interface AssignedRoleProps {
   roleId: string;
   role: Role | undefined;
   lookUp: boolean;
-  onRevoke?: (roleName: string) => void;
+  /** `trigger` es el botón pulsado, para devolverle el foco al cerrar el diálogo. */
+  onRevoke?: (roleName: string, trigger: HTMLButtonElement) => void;
 }
 
 function AssignedRole({ roleId, role: listed, lookUp, onRevoke }: AssignedRoleProps) {
@@ -233,7 +244,7 @@ function AssignedRole({ roleId, role: listed, lookUp, onRevoke }: AssignedRolePr
           size="sm"
           className="text-destructive hover:text-destructive"
           aria-label={`Revocar rol ${name}`}
-          onClick={() => onRevoke(name)}
+          onClick={(event) => onRevoke(name, event.currentTarget)}
         >
           <UserMinus aria-hidden="true" />
           <span aria-hidden="true">Revocar</span>
