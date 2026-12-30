@@ -34,6 +34,8 @@ export const MOCK_PERMISSIONS: readonly Permission[] = [
   { key: 'roles:delete', resource: 'roles', action: 'delete', scope: 'tenant', description: 'Eliminar roles personalizados' },
   { key: 'permissions:read', resource: 'permissions', action: 'read', scope: 'tenant', description: 'Ver el catálogo de permisos' },
   { key: 'role-assignments:read', resource: 'role-assignments', action: 'read', scope: 'tenant', description: 'Ver asignaciones de roles' },
+  { key: 'role-assignments:create', resource: 'role-assignments', action: 'create', scope: 'tenant', description: 'Asignar roles a membresías' },
+  { key: 'role-assignments:delete', resource: 'role-assignments', action: 'delete', scope: 'tenant', description: 'Revocar roles de membresías' },
   { key: 'employees:read', resource: 'employees', action: 'read', scope: 'company', description: 'Ver empleados de la empresa' },
   { key: 'profile:read', resource: 'profile', action: 'read', scope: 'self', description: 'Ver mi perfil' },
 ];
@@ -63,8 +65,18 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
     type: 'system',
     scope: 'tenant',
     tenantId: MOCK_TENANT_ID,
-    permissionKeys: ['roles:read', 'roles:create', 'roles:update', 'roles:delete', 'permissions:read', 'role-assignments:read', 'employees:read'],
-    permissionCount: 7,
+    permissionKeys: [
+      'roles:read',
+      'roles:create',
+      'roles:update',
+      'roles:delete',
+      'permissions:read',
+      'role-assignments:read',
+      'role-assignments:create',
+      'role-assignments:delete',
+      'employees:read',
+    ],
+    permissionCount: 9,
     createdAt: CREATED,
     updatedAt: CREATED,
   },
@@ -129,6 +141,28 @@ function concatRoles(...groups: readonly (readonly Role[])[]): readonly Role[] {
 export const MOCK_ROLES: readonly Role[] = /* @__PURE__ */ concatRoles(MOCK_PLATFORM_ROLES, MOCK_TENANT_ROLES);
 
 /**
+ * Membresía ficticia. **No es un tipo del contrato**: el módulo de usuarios/membresías no existe todavía, y esto
+ * solo permite elegir un `membershipId` en development/staging. `label` es un nombre inventado.
+ */
+export interface MockMembership {
+  id: string;
+  label: string;
+  tenantId: string;
+}
+
+/** Membresías mock del tenant y una de otro tenant que nunca debe verse. */
+export const MOCK_MEMBERSHIPS: readonly MockMembership[] = [
+  { id: 'mock-membership-admin', label: 'Ana Torres (mock)', tenantId: MOCK_TENANT_ID },
+  { id: 'mock-membership-employee', label: 'Luis Vega (mock)', tenantId: MOCK_TENANT_ID },
+  { id: 'mock-membership-supervisor', label: 'Sara Ríos (mock)', tenantId: MOCK_TENANT_ID },
+  { id: 'mock-membership-new', label: 'Nora Gil (mock)', tenantId: MOCK_TENANT_ID },
+  { id: 'mock-membership-other-tenant', label: 'Omar Paz (mock)', tenantId: MOCK_OTHER_TENANT_ID },
+];
+
+/** Rol administrador del tenant mock: su última asignación no se puede revocar (regla 5). */
+export const MOCK_TENANT_ADMIN_ROLE_ID = 'role-tenant-admin';
+
+/**
  * Asignaciones activas mock (§11.1 `RoleAssignment`). Con ellas el mock responde `409 RBAC_ROLE_IN_USE`
  * al eliminar el rol (FE-05-007): «Supervisor de sede» está en uso; «Nómina» no y se puede eliminar.
  */
@@ -142,14 +176,23 @@ export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
  * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007);
- *   crear roles personalizados (FE-05-002). A propósito no incluye todo el catálogo (`employees:read`,
- *   `role-assignments:read`, `profile:read`): permite probar la regla 6 (sin escalamiento) en FE-05-003.
+ *   crear roles personalizados (FE-05-002); ver, asignar y revocar roles de membresías (FE-05-004). A propósito no
+ *   incluye todo el catálogo (`employees:read`, `profile:read`): permite probar la regla 6 (sin escalamiento).
  * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
  * - `employee` → ninguno de este módulo.
  */
 export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly PermissionKey[]>> = {
-  tenant_admin: ['roles:read', 'permissions:read', 'roles:update', 'roles:delete', 'roles:create'],
+  tenant_admin: [
+    'roles:read',
+    'permissions:read',
+    'roles:update',
+    'roles:delete',
+    'roles:create',
+    'role-assignments:read',
+    'role-assignments:create',
+    'role-assignments:delete',
+  ],
   superadmin: ['platform-roles:read', 'platform-permissions:read'],
   employee: [],
 };
@@ -157,7 +200,7 @@ export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly Perm
 /** Rol §11 que corresponde a cada rol de sesión mock (para `AuthorizationContext.roles`). */
 export const MOCK_SESSION_ROLE_IDS: Readonly<Record<MockRole, string>> = {
   superadmin: 'role-platform-superadmin',
-  tenant_admin: 'role-tenant-admin',
+  tenant_admin: MOCK_TENANT_ADMIN_ROLE_ID,
   employee: 'role-tenant-employee',
 };
 

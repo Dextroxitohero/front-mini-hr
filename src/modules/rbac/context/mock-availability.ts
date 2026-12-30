@@ -1,5 +1,5 @@
 import { AVAILABLE_MOCK_SESSIONS } from '@/shared/auth/mock-availability';
-import { createMockRbacApi } from '../mocks/mock-rbac-api';
+import { createMockRbacApi, listMockMemberships } from '../mocks/mock-rbac-api';
 
 /**
  * Fábrica del adaptador mock de 05-rbac incluida en este bundle, o `null` si el build es de
@@ -17,3 +17,7 @@ import { createMockRbacApi } from '../mocks/mock-rbac-api';
  */
 export const AVAILABLE_MOCK_RBAC_API: typeof createMockRbacApi | null =
   AVAILABLE_MOCK_SESSIONS === null ? null : createMockRbacApi;
+
+/** Membresías mock (FE-05-004) tras la misma puerta: `null` en production, donde no hay de dónde listarlas todavía. */
+export const AVAILABLE_MOCK_MEMBERSHIPS: typeof listMockMemberships | null =
+  AVAILABLE_MOCK_SESSIONS === null ? null : listMockMemberships;

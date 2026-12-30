@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { toApiError } from '@/shared/api/query';
-import { useSession, type Session } from '@/shared/auth';
 import { Button } from '@/shared/ui/components/button';
 import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
 import {
   permissionsReadPermission,
+  roleAssignmentsReadPermission,
   rolesCreatePermission,
   rolesDeletePermission,
   rolesReadPermission,
@@ -13,19 +13,17 @@ import {
   type PermissionKey,
   type Role,
 } from '../api/types';
+import { MembershipRolesSection } from '../components/MembershipRolesSection';
 import { RoleForm } from '../components/RoleForm';
 import { RolePermissionsPanel } from '../components/RolePermissionsPanel';
+import { useMembershipOptions } from '../context/membership-options-context';
 import { useEffectivePermissions } from '../hooks/useEffectivePermissions';
 import { isRoleMutable } from '../hooks/useRoleMutations';
+import { useSessionIdentity } from '../hooks/useSessionIdentity';
 import { RolesTable } from './RolesTable';
 
 /** Panel abierto: crear, editar un rol concreto o ver/editar sus permisos (FE-05-003). */
 type FormTarget = { mode: 'create' } | { mode: 'edit'; role: Role } | { mode: 'permissions'; role: Role };
-
-/** Identidad de sesión (usuario + ámbito + tenant): un formulario abierto nunca sobrevive a su cambio. */
-function identityOf(session: Session | null): string {
-  return session ? `${session.userId}|${session.scope}|${session.tenantId ?? ''}` : '';
-}
 
 /**
  * Página de roles de sistema y personalizados (FE-05-001, acciones FE-05-007, formulario FE-05-002,
@@ -33,12 +31,13 @@ function identityOf(session: Session | null): string {
  * Muestra la tabla solo si el contexto efectivo incluye el permiso de lectura de roles de su ámbito
  * (`roles:read` en tenant, `platform-roles:read` en plataforma, §11.2). Crear/Editar/Eliminar dependen de
  * `roles:create`/`roles:update`/`roles:delete`; §11 no define claves de plataforma para ellos, así que en
- * plataforma la pantalla es de solo lectura. Todo es control de UX: el backend autoriza cada petición.
+ * plataforma la pantalla es de solo lectura. La asignación de roles a membresías (FE-05-004) exige
+ * `role-assignments:read` y que haya membresías que elegir. Todo es control de UX: el backend autoriza cada petición.
  */
 export function RolesPage() {
   const effective = useEffectivePermissions();
-  const { session } = useSession();
-  const identity = identityOf(session);
+  const identity = useSessionIdentity();
+  const memberships = useMembershipOptions();
   const [openForm, setOpenForm] = useState<{ identity: string; target: FormTarget } | null>(null);
   const has = (permission: PermissionKey | null) => permission !== null && effective.can(permission);
 
@@ -112,6 +111,9 @@ export function RolesPage() {
           onEditRole={(role) => open({ mode: 'edit', role })}
           onViewPermissions={canViewPermissions ? openPermissions : undefined}
         />
+        {memberships.length > 0 && has(roleAssignmentsReadPermission(scope)) ? (
+          <MembershipRolesSection key={identity} memberships={memberships} />
+        ) : null}
       </>
     );
   }

@@ -1,6 +1,7 @@
 export * from './api';
 export { RbacApiProvider, type RbacApiProviderProps } from './context/RbacApiProvider';
 export { useRbacApi } from './context/rbac-api-context';
+export { useMembershipOptions, type MembershipOption } from './context/membership-options-context';
 export { useEffectivePermissions } from './hooks/useEffectivePermissions';
 export { ROLES_PAGE_SIZE, useRolesList, type RolesListFilters } from './hooks/useRolesList';
 export {
@@ -15,6 +16,10 @@ export {
 } from './hooks/useRoleMutations';
 export { usePermissionCatalog } from './hooks/usePermissionCatalog';
 export { useRolePermissions, type RoleWithPermissions } from './hooks/useRolePermissions';
+export { useAssignRole, useRevokeRole, useRoleAssignments, type AssignRoleVariables } from './hooks/useRoleAssignments';
+export { MembershipRolesPanel, type MembershipRolesPanelProps } from './components/MembershipRolesPanel';
+export { MembershipRolesSection, type MembershipRolesSectionProps } from './components/MembershipRolesSection';
+export { listAssignableRoles, missingPermissions, roleAssignmentErrorMessage } from './components/role-assignment-model';
 export { ROLE_SCOPE_LABELS, ROLE_TYPE_LABELS } from './components/labels';
 export { RoleTypeBadge } from './components/RoleTypeBadge';
 export { RoleForm, type RoleFormProps } from './components/RoleForm';

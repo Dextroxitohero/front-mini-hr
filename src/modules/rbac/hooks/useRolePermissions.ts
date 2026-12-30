@@ -9,7 +9,7 @@ export type RoleWithPermissions = Role & { permissionKeys: PermissionKey[] };
  * Detalle de un rol con sus permisos (`GET /roles/{roleId}`). No se reutiliza de caché entre aperturas
  * (`gcTime`/`staleTime` 0): el `PUT` es reemplazo total y partir de un conjunto viejo desharía cambios ajenos.
  */
-export function useRolePermissions(roleId: string) {
+export function useRolePermissions(roleId: string, { enabled = true }: { enabled?: boolean } = {}) {
   const api = useRbacApi();
   return useQuery({
     queryKey: roleKeys.detail(roleId),
@@ -21,6 +21,7 @@ export function useRolePermissions(roleId: string) {
       }
       return { ...role, permissionKeys: role.permissionKeys };
     },
+    enabled,
     staleTime: 0,
     gcTime: 0,
   });

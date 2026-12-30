@@ -19,6 +19,9 @@ import {
   ROLE_DESCRIPTION_MAX_LENGTH,
   ROLE_NAME_MAX_LENGTH,
   permissionsReadPermission,
+  roleAssignmentsCreatePermission,
+  roleAssignmentsDeletePermission,
+  roleAssignmentsReadPermission,
   rolesCreatePermission,
   rolesDeletePermission,
   rolesReadPermission,
@@ -32,11 +35,14 @@ import {
 } from '../api/types';
 import {
   MOCK_EFFECTIVE_PERMISSIONS,
+  MOCK_MEMBERSHIPS,
   MOCK_PERMISSIONS,
   MOCK_ROLES,
   MOCK_ROLE_ASSIGNMENTS,
   MOCK_SESSION_ROLE_IDS,
+  MOCK_TENANT_ADMIN_ROLE_ID,
   mockErrorMessage,
+  type MockMembership,
 } from './fixtures';
 
 export type RbacMockOperation = keyof RbacApi;
@@ -62,6 +68,8 @@ export interface MockRbacApiOptions {
   roles?: readonly Role[];
   /** Asignaciones activas (por defecto `MOCK_ROLE_ASSIGNMENTS`); un rol asignado no se elimina (409). */
   assignments?: readonly RoleAssignment[];
+  /** Membresías conocidas por el "servidor" (por defecto `MOCK_MEMBERSHIPS`); otra → `404 NOT_FOUND`. */
+  memberships?: readonly MockMembership[];
   /** Fuerza un error en una o varias operaciones. */
   failures?: Partial<Record<RbacMockOperation, RbacMockFailure>>;
 }
@@ -136,6 +144,14 @@ export function deriveAuthorizationContext(session: Session): AuthorizationConte
   };
 }
 
+/** Membresías del tenant de la sesión, para elegir una en la UI; en plataforma o sin sesión, ninguna. */
+export function listMockMemberships(session: Session | null): MockMembership[] {
+  if (!session || session.scope === 'platform') {
+    return [];
+  }
+  return MOCK_MEMBERSHIPS.filter((membership) => membership.tenantId === session.tenantId);
+}
+
 function compareRoles(sort: RoleListParams['sort']): (a: Role, b: Role) => number {
   const field = sort?.replace(/^-/, '') === 'createdAt' ? 'createdAt' : 'name';
   const direction = sort?.startsWith('-') ? -1 : 1;
@@ -171,11 +187,13 @@ export function createMockRbacApi({
   session,
   latencyMs = 0,
   roles: initialRoles = MOCK_ROLES,
-  assignments = MOCK_ROLE_ASSIGNMENTS,
+  assignments: initialAssignments = MOCK_ROLE_ASSIGNMENTS,
+  memberships = MOCK_MEMBERSHIPS,
   failures = {},
 }: MockRbacApiOptions): RbacApi {
   // Estado en memoria de esta instancia (el "servidor" simulado).
   let roles: Role[] = initialRoles.map((role) => ({ ...role }));
+  let assignments: RoleAssignment[] = initialAssignments.map((assignment) => ({ ...assignment }));
   let createdCount = 0;
 
   /** Nombre único por tenant (sin distinguir mayúsculas ni acentos) → `409 CONFLICT` en `name`. */
@@ -217,6 +235,13 @@ export function createMockRbacApi({
       throw createMockError({ status: 404, code: 'NOT_FOUND' });
     }
     return role;
+  }
+
+  /** Membresía del tenant del actor; de otro tenant o inexistente → `404 NOT_FOUND`. */
+  function requireMembership(context: AuthorizationContext, membershipId: string): void {
+    if (!memberships.some(({ id, tenantId }) => id === membershipId && tenantId === context.tenantId)) {
+      throw createMockError({ status: 404, code: 'NOT_FOUND' });
+    }
   }
 
   /** Como `findVisibleRole`, pero un rol `system` responde `422 RBAC_SYSTEM_ROLE_IMMUTABLE` (regla 4). */
@@ -360,7 +385,7 @@ export function createMockRbacApi({
         throw createMockError({
           status: RBAC_ERROR_STATUS.RBAC_UNKNOWN_PERMISSION,
           code: 'RBAC_UNKNOWN_PERMISSION',
-          details: unknown.map((key) => ({ field: 'permissionKeys', issue: key })),
+          details: unknown.map((key) => ({ field: 'permissionKeys', issue: 'unknown_permission', key })),
         });
       }
       // Regla 6: «otorgar» = añadir una clave que el rol no tenía. Conservar una que ya tenía no escala
@@ -390,6 +415,56 @@ export function createMockRbacApi({
         throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_ROLE_IN_USE, code: 'RBAC_ROLE_IN_USE' });
       }
       roles = roles.filter((candidate) => candidate.id !== role.id);
+    },
+
+    async listRoleAssignments(membershipId, options = {}) {
+      const context = await begin('listRoleAssignments', options);
+      requirePermission(context, roleAssignmentsReadPermission(context.scope));
+      requireMembership(context, membershipId);
+      return { items: assignments.filter((item) => item.membershipId === membershipId).map((item) => ({ ...item })) };
+    },
+
+    async createRoleAssignment({ membershipId, roleId }, options = {}) {
+      const context = await begin('createRoleAssignment', options);
+      requirePermission(context, roleAssignmentsCreatePermission(context.scope));
+      requireMembership(context, membershipId);
+      // Regla 2: un rol de plataforma nunca se asigna a una membresía de tenant.
+      if (roles.some((candidate) => candidate.id === roleId && candidate.scope === 'platform')) {
+        throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_SCOPE_MISMATCH, code: 'RBAC_SCOPE_MISMATCH' });
+      }
+      const role = findVisibleRole(context, roleId);
+      const existing = assignments.find((item) => item.membershipId === membershipId && item.roleId === roleId);
+      if (existing) {
+        // Idempotente (`200`): no otorga nada nuevo.
+        return { ...existing };
+      }
+      if ((role.permissionKeys ?? []).some((key) => !context.permissions.includes(key))) {
+        throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_PRIVILEGE_ESCALATION, code: 'RBAC_PRIVILEGE_ESCALATION' });
+      }
+      const created: RoleAssignment = {
+        membershipId,
+        roleId,
+        assignedAt: new Date().toISOString(),
+        assignedBy: context.userId,
+      };
+      assignments = [...assignments, created];
+      return { ...created };
+    },
+
+    async deleteRoleAssignment({ membershipId, roleId }, options = {}) {
+      const context = await begin('deleteRoleAssignment', options);
+      requirePermission(context, roleAssignmentsDeletePermission(context.scope));
+      requireMembership(context, membershipId);
+      findVisibleRole(context, roleId);
+      const isTarget = (item: RoleAssignment) => item.membershipId === membershipId && item.roleId === roleId;
+      if (!assignments.some(isTarget)) {
+        return;
+      }
+      // Regla 5: siempre queda al menos un administrador del tenant.
+      if (roleId === MOCK_TENANT_ADMIN_ROLE_ID && assignments.filter((item) => item.roleId === roleId).length === 1) {
+        throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_LAST_ADMIN, code: 'RBAC_LAST_ADMIN' });
+      }
+      assignments = assignments.filter((item) => !isTarget(item));
     },
   };
 }

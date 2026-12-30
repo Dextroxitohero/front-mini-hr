@@ -3,6 +3,9 @@ import type {
   AuthorizationContext,
   PermissionCatalog,
   Role,
+  RoleAssignment,
+  RoleAssignmentInput,
+  RoleAssignmentList,
   RoleCreateInput,
   RoleListParams,
   RolePermissionsInput,
@@ -54,6 +57,18 @@ export interface RbacApi {
    * `RBAC_ROLE_IN_USE` (409), `RBAC_LAST_ADMIN` (409), `NOT_FOUND` (incluye roles de otro tenant).
    */
   deleteRole(roleId: string, options?: RbacRequestOptions): Promise<void>;
+  /** `GET /api/v1/role-assignments?membershipId=` (`role-assignments:read`). `NOT_FOUND` incluye otro tenant. */
+  listRoleAssignments(membershipId: string, options?: RbacRequestOptions): Promise<RoleAssignmentList>;
+  /**
+   * `POST /api/v1/role-assignments` (`role-assignments:create`) → `201`, o `200` si ya existía (idempotente: no es
+   * un error). Errores: `RBAC_PRIVILEGE_ESCALATION`, `RBAC_SCOPE_MISMATCH` (422), `NOT_FOUND`.
+   */
+  createRoleAssignment(input: RoleAssignmentInput, options?: RbacRequestOptions): Promise<RoleAssignment>;
+  /**
+   * `DELETE /api/v1/role-assignments/{membershipId}/{roleId}` (`role-assignments:delete`) → `204` (idempotente).
+   * Errores: `RBAC_LAST_ADMIN` (409), `NOT_FOUND`.
+   */
+  deleteRoleAssignment(input: RoleAssignmentInput, options?: RbacRequestOptions): Promise<void>;
 }
 
 /** El id es opaco: se codifica para que nunca altere la ruta. */
@@ -90,6 +105,15 @@ export function createRestRbacApi(client: ApiClient = apiClient): RbacApi {
     },
     async deleteRole(roleId, { signal } = {}) {
       await client.delete(rolePath(roleId), { signal });
+    },
+    async listRoleAssignments(membershipId, { signal } = {}) {
+      return (await client.get<RoleAssignmentList>('/role-assignments', { signal, query: { membershipId } })).data;
+    },
+    async createRoleAssignment({ membershipId, roleId }, { signal } = {}) {
+      return (await client.post<RoleAssignment>('/role-assignments', { membershipId, roleId }, { signal })).data;
+    },
+    async deleteRoleAssignment({ membershipId, roleId }, { signal } = {}) {
+      await client.delete(`/role-assignments/${encodeURIComponent(membershipId)}/${encodeURIComponent(roleId)}`, { signal });
     },
   };
 }

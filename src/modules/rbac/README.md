@@ -1,6 +1,6 @@
 # `src/modules/rbac` — 05-rbac (frontend)
 
-Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002) y matriz de permisos (FE-05-003). Contrato: `contracts/API.md` §11 (**`propuesto`**).
+Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002), matriz de permisos (FE-05-003) y asignación de roles a membresías (FE-05-004). Contrato: `contracts/API.md` §11 (**`propuesto`**).
 Toda la autorización de la UI es **solo UX**: el backend valida cada petición (spec regla 1).
 
 ## Estructura
@@ -8,7 +8,7 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | Ruta | Contenido |
 |---|---|
 | `api/types.ts` | Tipos §11.1 (`Role`, `Permission`, `AuthorizationContext`, …) y códigos `RBAC_*` (§11.3). |
-| `api/rbac-api.ts` | Interfaz `RbacApi` + `createRestRbacApi(client)` (real, cliente REST de `@/shared/api`): `GET`/`POST /roles`, `GET`/`PATCH`/`DELETE /roles/{roleId}`, `PUT /roles/{roleId}/permissions`, permisos. |
+| `api/rbac-api.ts` | Interfaz `RbacApi` + `createRestRbacApi(client)` (real, cliente REST de `@/shared/api`): `GET`/`POST /roles`, `GET`/`PATCH`/`DELETE /roles/{roleId}`, `PUT /roles/{roleId}/permissions`, `GET`/`POST`/`DELETE /role-assignments`, permisos. |
 | `api/data-source.ts` | `RBAC_DATA_SOURCE` (`'mock'` por defecto) y latencia del mock. |
 | `mocks/` | `createMockRbacApi` (backend en memoria) y fixtures tipados, incluidos envelopes de error. |
 | `context/` | `RbacApiProvider` / `useRbacApi`: inyección del adaptador; `mock-availability.ts`: puerta de build del mock. |
@@ -48,12 +48,29 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
 - **Claves fuera del catálogo** (FE-05-003-FIX, §11.4): el servidor valida el conjunto completo, así que
   `OutsideCatalogPermissions` las lista con «Quitar» (también las que el actor no posee: quitar no es escalamiento) y
   «Guardar» queda deshabilitado, con motivo, mientras quede alguna. Nunca se quitan en silencio. Ante
-  `RBAC_UNKNOWN_PERMISSION` se refresca el catálogo y las claves enviadas que aparecen en `details` quedan marcadas.
+  `RBAC_UNKNOWN_PERMISSION` se refresca el catálogo y las claves enviadas que aparecen en `details[].key` quedan marcadas.
 - **Foco**: al abrir va al título del panel; al guardar, cancelar o cerrar vuelve al botón de la fila, o al `h1` de la
   página si ese botón ya no existe.
 - Solo se guardan en estado los cambios del usuario (no una copia del conjunto): si el detalle se refresca, se aplican
   sobre los permisos vigentes. El contrato no define concurrencia optimista: entre lectura y `PUT` gana el último.
 - Éxito → invalida lista, detalle y permisos efectivos. El panel se descarta si cambia la identidad de sesión.
+
+## Asignación de roles a membresías (FE-05-004)
+
+- `MembershipRolesPanel` (`membershipId`, `membershipLabel`) es la pieza reutilizable: el futuro módulo de usuarios la monta
+  dentro de `RbacApiProvider` con su propio id. Comprueba ella misma `role-assignments:read|create|delete`; sin el permiso,
+  la acción no se muestra. §11 no define claves de plataforma para asignaciones: en ese ámbito, acceso restringido.
+- **De dónde sale la membresía (provisional)**: el contrato no define cómo listarlas. `RolesPage` muestra
+  `MembershipRolesSection` solo si `useMembershipOptions()` trae alguna, y solo las trae el mock (`MOCK_MEMBERSHIPS`, tras la
+  puerta de build). Con el adaptador real, y por tanto en production, la sección **no aparece** hasta integrar 04-users.
+- **Roles ofrecidos**: los del tenant activo aún no asignados; nunca de plataforma (tampoco si la respuesta los trajera, y
+  `useAssignRole` los rechaza sin llamar al adaptador). La lista no trae `permissionKeys`, así que el escalamiento se
+  comprueba con `GET /roles/{roleId}` del rol **elegido**: si incluye permisos que el actor no posee, «Asignar» queda
+  deshabilitado con motivo.
+- **Revocar** siempre pide confirmación. Asignar y revocar son idempotentes (un `200` en `POST` es éxito) y sin actualización
+  optimista: éxito → invalida las asignaciones de la membresía y los permisos efectivos.
+- **Errores** (`roleAssignmentErrorMessage`): texto propio para `RBAC_LAST_ADMIN`, `RBAC_PRIVILEGE_ESCALATION`,
+  `RBAC_SCOPE_MISMATCH` y `NOT_FOUND`; `ErrorState` con folio, sin toast. El estado se descarta si cambia la sesión o la membresía.
 
 ## Mock vs real
 
@@ -62,7 +79,7 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
   ámbito (plataforma vs tenant) y por `tenantId`, cursor opaco, mutaciones en memoria por instancia
   (`422 RBAC_SYSTEM_ROLE_IMMUTABLE` en roles `system`, `409 RBAC_ROLE_IN_USE` con `MOCK_ROLE_ASSIGNMENTS`, `404` para
   otro tenant, `409 CONFLICT` por nombre duplicado, `400 VALIDATION_FAILED` en POST/PATCH, `422 RBAC_PRIVILEGE_ESCALATION` en POST
-  con permisos no poseídos y en PUT de permisos al añadirlos, `422 RBAC_UNKNOWN_PERMISSION` en PUT con claves fuera del catálogo; `POST` toma el tenant del contexto, nunca del cuerpo), `400 VALIDATION_FAILED` con `limit`/`cursor`
+  con permisos no poseídos y en PUT de permisos al añadirlos, `422 RBAC_UNKNOWN_PERMISSION` en PUT con claves fuera del catálogo; en asignaciones, `409 RBAC_LAST_ADMIN`, `422 RBAC_SCOPE_MISMATCH`/`RBAC_PRIVILEGE_ESCALATION` y `404` para membresías de otro tenant; `POST` toma el tenant del contexto, nunca del cuerpo), `400 VALIDATION_FAILED` con `limit`/`cursor`
   inválidos, y errores forzados con `failures` (envelope §5 con `requestId`).
 - **Cambiar a real**: en `api/data-source.ts` pon `RBAC_DATA_SOURCE = 'real'` (o `<RbacApiProvider source="real">`).
   Usa `createRestRbacApi(apiClient)` contra el Gateway. No hay variable `VITE_*` nueva a propósito.
@@ -78,7 +95,7 @@ Rutas: `/app/roles` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `supe
 
 | Rol de sesión | Contexto | Permisos |
 |---|---|---|
-| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create` |
+| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create`, `role-assignments:read`/`create`/`delete` |
 | `superadmin` | `platform` | `platform-roles:read`, `platform-permissions:read` (solo roles/catálogo de plataforma) |
 | `employee` | `self` | ninguno |
 

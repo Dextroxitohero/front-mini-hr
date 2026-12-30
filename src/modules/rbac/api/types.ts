@@ -50,6 +50,17 @@ export interface RoleAssignment {
   assignedBy: OpaqueId;
 }
 
+/** Respuesta de `GET /role-assignments?membershipId=` (§11.2), sin paginar. */
+export interface RoleAssignmentList {
+  items: RoleAssignment[];
+}
+
+/** Cuerpo de `POST /role-assignments` (§11.2). Nunca lleva `tenantId`: lo decide el backend por la sesión. */
+export interface RoleAssignmentInput {
+  membershipId: OpaqueId;
+  roleId: OpaqueId;
+}
+
 export interface AuthorizationContextRole {
   id: OpaqueId;
   name: string;
@@ -115,6 +126,9 @@ export const RBAC_PERMISSIONS = {
   rolesCreate: 'roles:create',
   rolesUpdate: 'roles:update',
   rolesDelete: 'roles:delete',
+  roleAssignmentsRead: 'role-assignments:read',
+  roleAssignmentsCreate: 'role-assignments:create',
+  roleAssignmentsDelete: 'role-assignments:delete',
 } as const satisfies Record<string, PermissionKey>;
 
 /**
@@ -147,6 +161,22 @@ export function rolesReadPermission(scope: AuthorizationScope): PermissionKey {
 /** Permiso para leer el catálogo asignable (`GET /permissions`) en el ámbito del contexto activo (§11.2). */
 export function permissionsReadPermission(scope: AuthorizationScope): PermissionKey {
   return scope === 'platform' ? RBAC_PERMISSIONS.platformPermissionsRead : RBAC_PERMISSIONS.permissionsRead;
+}
+
+/**
+ * Permisos de asignación de roles (§11.2) en el ámbito activo, o `null` si §11 no los define. Solo existen claves
+ * de tenant: no hay `platform-role-assignments:*`, así que en plataforma no se ve, asigna ni revoca nada.
+ */
+export function roleAssignmentsReadPermission(scope: AuthorizationScope): PermissionKey | null {
+  return scope === 'platform' ? null : RBAC_PERMISSIONS.roleAssignmentsRead;
+}
+
+export function roleAssignmentsCreatePermission(scope: AuthorizationScope): PermissionKey | null {
+  return scope === 'platform' ? null : RBAC_PERMISSIONS.roleAssignmentsCreate;
+}
+
+export function roleAssignmentsDeletePermission(scope: AuthorizationScope): PermissionKey | null {
+  return scope === 'platform' ? null : RBAC_PERMISSIONS.roleAssignmentsDelete;
 }
 
 /** Códigos de error del módulo (§11.3). */

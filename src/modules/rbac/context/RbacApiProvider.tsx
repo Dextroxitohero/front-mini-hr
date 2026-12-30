@@ -3,7 +3,8 @@ import { apiClient } from '@/shared/api';
 import { useSession } from '@/shared/auth';
 import { RBAC_DATA_SOURCE, RBAC_MOCK_LATENCY_MS, type RbacDataSource } from '../api/data-source';
 import { createRestRbacApi, type RbacApi } from '../api/rbac-api';
-import { AVAILABLE_MOCK_RBAC_API } from './mock-availability';
+import { MembershipOptionsContext, type MembershipOption } from './membership-options-context';
+import { AVAILABLE_MOCK_MEMBERSHIPS, AVAILABLE_MOCK_RBAC_API } from './mock-availability';
 import { RbacApiContext } from './rbac-api-context';
 
 export interface RbacApiProviderProps {
@@ -12,7 +13,11 @@ export interface RbacApiProviderProps {
   api?: RbacApi;
   /** Por defecto `RBAC_DATA_SOURCE` (`'mock'` hasta BE-05). Ignorado en production. */
   source?: RbacDataSource;
+  /** Membresías elegibles en `RolesPage`. Por defecto las del mock, y ninguna con el adaptador real o explícito. */
+  memberships?: readonly MembershipOption[];
 }
+
+const NO_MEMBERSHIPS: readonly MembershipOption[] = [];
 
 /**
  * Provee el adaptador de 05-rbac. En modo mock lo deriva de la sesión mock actual; como el
@@ -21,7 +26,7 @@ export interface RbacApiProviderProps {
  * En un build de production el mock no existe en el bundle (`AVAILABLE_MOCK_RBAC_API === null`): se usa
  * siempre el adaptador REST, de modo que nunca se muestran datos ficticios como reales.
  */
-export function RbacApiProvider({ children, api, source = RBAC_DATA_SOURCE }: RbacApiProviderProps) {
+export function RbacApiProvider({ children, api, source = RBAC_DATA_SOURCE, memberships }: RbacApiProviderProps) {
   const { session } = useSession();
   const value = useMemo<RbacApi>(() => {
     if (api) {
@@ -33,5 +38,15 @@ export function RbacApiProvider({ children, api, source = RBAC_DATA_SOURCE }: Rb
     }
     return createMock({ session, latencyMs: RBAC_MOCK_LATENCY_MS });
   }, [api, source, session]);
-  return <RbacApiContext.Provider value={value}>{children}</RbacApiContext.Provider>;
+  // Solo se ofrecen membresías ficticias cuando también lo es el adaptador: nunca se consultan contra el Gateway.
+  const usesMock = !api && source !== 'real' && AVAILABLE_MOCK_RBAC_API !== null;
+  const options = useMemo<readonly MembershipOption[]>(
+    () => memberships ?? (usesMock ? (AVAILABLE_MOCK_MEMBERSHIPS?.(session) ?? NO_MEMBERSHIPS) : NO_MEMBERSHIPS),
+    [memberships, usesMock, session],
+  );
+  return (
+    <RbacApiContext.Provider value={value}>
+      <MembershipOptionsContext.Provider value={options}>{children}</MembershipOptionsContext.Provider>
+    </RbacApiContext.Provider>
+  );
 }

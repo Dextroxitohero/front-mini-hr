@@ -65,11 +65,11 @@ export function applyPermissionChanges(
 }
 
 /**
- * Claves enviadas que el servidor señala en `details` de `RBAC_UNKNOWN_PERMISSION`. §11.3 no fija en qué campo
- * del detalle va la clave, así que se busca en sus valores; solo cuentan las enviadas, nunca texto del servidor.
+ * Claves enviadas que el servidor señala en `details` de `RBAC_UNKNOWN_PERMISSION`. §11.4: una entrada por clave,
+ * `{ field: 'permissionKeys', issue: 'unknown_permission', key }`. Solo cuentan las enviadas, nunca texto del servidor.
  */
 export function findRejectedKeys(details: readonly ErrorDetail[], sent: readonly PermissionKey[]): PermissionKey[] {
-  const values = new Set<unknown>(details.flatMap((detail) => Object.values(detail)));
+  const values = new Set<unknown>(details.map((detail) => detail.key));
   return sent.filter((key) => values.has(key));
 }
 
