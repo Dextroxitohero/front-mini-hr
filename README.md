@@ -32,8 +32,18 @@ El frontend solo habla con el Gateway mediante el contrato REST (ADR-002); no im
 | Funciones (`functions`) | 96 % |
 | Líneas (`lines`) | 98 % |
 
-El umbral es global, no por archivo, y cuenta también los archivos de `src/` que ninguna prueba importa
-(`collectCoverageFrom`).
+El umbral es global, no por archivo, y cuenta también los archivos de `src/` que ninguna prueba importa, salvo los que
+excluye `collectCoverageFrom`:
+
+| Exclusión | Por qué |
+|---|---|
+| `src/main.tsx` | Punto de entrada: al importarlo monta la aplicación en `#root`, y ninguna prueba lo importa. Es código de producción: su rama «Configuración inválida» queda sin medir (la validación que la activa, `src/shared/config/public-env.ts`, sí se mide) |
+| `src/**/*.d.ts` | Solo declaran tipos; no hay código que ejecutar |
+| `src/test/**` | Utilidades y mocks de Jest, no código de la aplicación |
+| `src/**/__tests__/**` | Las propias pruebas |
+
+`coveragePathIgnorePatterns` no está configurado: se aplica el valor por defecto de Jest, que solo ignora
+`/node_modules/`.
 
 - **Si falla:** añade las pruebas que faltan. `coverage/lcov-report/index.html` muestra qué queda sin cubrir.
 - **Para subirlo:** ejecuta `npm run test:coverage`, redondea hacia abajo al entero cada porcentaje del resumen y
@@ -89,6 +99,6 @@ de Vite usa scripts inline. `frame-ancestors` no funciona en `<meta>`: el hostin
 
 ## CI
 
-`.github/workflows/ci.yml` (GitHub Actions) corre en cada PR y en `main`: `npm ci`, `npm audit --omit=dev --audit-level=high`,
+`.github/workflows/ci.yml` (GitHub Actions) corre en cada PR, en cada push a `main` o `integration` y a mano: `npm ci`, `npm audit --omit=dev --audit-level=high`,
 lint, typecheck, Jest con cobertura y build (con variables públicas de ejemplo). Sin E2E ni integración (ADR-003).
 Las actions están fijadas por SHA.
