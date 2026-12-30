@@ -101,4 +101,18 @@ describe('permisos efectivos del módulo en usePermission/<Can> (FE-05-005)', ()
     expect(screen.queryByRole('button', { name: /Eliminar rol/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
+
+  it('RolesPage: una respuesta null deniega el acceso sin romper la pantalla', async () => {
+    const api = createMockRbacApi({ session: tenantAdmin });
+    jest.spyOn(api, 'getEffectivePermissions').mockResolvedValue(null as unknown as AuthorizationContext);
+    renderWithQueryClient(
+      <SessionProvider initialSession={tenantAdmin}>
+        <RbacApiProvider api={api}>
+          <RolesPage />
+        </RbacApiProvider>
+      </SessionProvider>,
+    );
+    expect(await screen.findByText('No tienes permiso para ver los roles.')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
 });
