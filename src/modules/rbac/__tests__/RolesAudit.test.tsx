@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { AppRoutes } from '@/app/router';
+import { shouldRetryQuery } from '@/shared/api/query';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, type Session } from '@/shared/auth';
 import { renderInRouter } from '@/test/render';
@@ -377,6 +378,50 @@ describe('RolesAuditPage: foco y anuncio al cargar más', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 evento nuevo. 2 en total.'));
     expect(back).toHaveFocus();
   });
+
+  /** Dos páginas cargadas y el recuento de la segunda anunciado. */
+  async function loadTwoPages() {
+    const api = mockApi();
+    jest
+      .mocked(api.listAuditEvents)
+      .mockResolvedValueOnce(pageOf([EVENT], 'c2'))
+      .mockResolvedValueOnce(pageOf([{ ...EVENT, id: 'ev-2' }], 'c3'));
+    const view = renderAudit(api);
+    await findTable();
+    await view.user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 evento nuevo. 2 en total.'));
+    return { api, ...view };
+  }
+
+  it('el anuncio se borra al empezar una recarga, sin mover el foco', async () => {
+    const { api } = await loadTwoPages();
+    const focused = document.activeElement;
+    let respond!: (page: ReturnType<typeof pageOf>) => void;
+    jest.mocked(api.listAuditEvents).mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
+    expect(document.activeElement).toBe(focused);
+
+    await act(async () => respond(pageOf([EVENT])));
+    await waitFor(() => expect(bodyRows(screen.getByRole('table'))).toHaveLength(1));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('el anuncio no reaparece tras un 403, ni al recargar ni con la respuesta siguiente', async () => {
+    const { api } = await loadTwoPages();
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(DENIED));
+
+    let respond!: (page: ReturnType<typeof pageOf>) => void;
+    jest.mocked(api.listAuditEvents).mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+    refocusWindow();
+    await screen.findByText('Cargando cambios de roles, permisos y asignaciones…');
+    expect(screen.queryByText(/en total/)).not.toBeInTheDocument();
+    await act(async () => respond(pageOf([EVENT])));
+    await findTable();
+    expect(screen.queryByText(/en total/)).not.toBeInTheDocument();
+  });
 });
 
 describe('RolesAuditPage: acceso', () => {
@@ -495,6 +540,71 @@ describe('RolesAuditPage: acceso', () => {
     refocusWindow();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('req-despues'));
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  /** Cliente con la política de reintentos de la app, sin esperas. */
+  function appRetryClient() {
+    const client = createTestQueryClient();
+    const defaults = client.getDefaultOptions();
+    client.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retry: shouldRetryQuery, retryDelay: 1, gcTime: 60_000 } });
+    return client;
+  }
+
+  it.each([429, 502, 503, 504])('FORBIDDEN con status %i no se reintenta', async (status) => {
+    const queryClient = appRetryClient();
+    const api = mockApi({ auditEvents: [EVENT] });
+    renderAudit(api, SESSION, <RolesAuditPage />, queryClient);
+    await findTable();
+
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status, code: 'FORBIDDEN' }));
+    refocusWindow();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(DENIED));
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(2);
+    queryClient.clear();
+  });
+
+  it('control: un 503 sin FORBIDDEN sí se reintenta con la política de la app', async () => {
+    const queryClient = appRetryClient();
+    const api = mockApi({ auditEvents: [EVENT] });
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 503, code: 'SERVICE_UNAVAILABLE' }));
+    renderAudit(api, SESSION, <RolesAuditPage />, queryClient);
+    await findTable();
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(2);
+    queryClient.clear();
+  });
+
+  it.each([
+    ['500', () => createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-despues' }), 'req-despues'],
+    ['403', () => createMockError({ status: 403, code: 'FORBIDDEN' }), DENIED],
+  ])('cancelar con revert tras el borrado por 403 no devuelve las páginas, y un %s posterior tampoco', async (_label, nextError, text) => {
+    const api = mockApi({ auditEvents: [EVENT] });
+    const { queryClient } = renderAudit(api);
+    await findTable();
+
+    // Se cancela en el instante entre el borrado de la caché y el rechazo de la petición.
+    let cancelled = false;
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (!cancelled && event.type === 'updated' && event.action.type === 'setState') {
+        cancelled = true;
+        void queryClient.cancelQueries({ queryKey: ['rbac-audit-events'] }, { revert: true });
+      }
+    });
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
+    refocusWindow();
+    await waitFor(() => expect(cancelled).toBe(true));
+    unsubscribe();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(DENIED));
+    expect(screen.queryByText('actor-opaco-1')).not.toBeInTheDocument();
+    expect(cachedAudit(queryClient)).not.toContain('actor-opaco-1');
+
+    jest.mocked(api.listAuditEvents).mockRejectedValueOnce(nextError());
+    refocusWindow();
+    await waitFor(() => expect(api.listAuditEvents).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(text));
+    expect(screen.queryByText('actor-opaco-1')).not.toBeInTheDocument();
+
+    refocusWindow();
+    expect(bodyRows(await findTable())).toHaveLength(1);
   });
 
   it('un evento de otro tenant no se pinta aunque el backend lo envíe', async () => {

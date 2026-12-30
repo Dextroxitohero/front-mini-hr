@@ -11,6 +11,8 @@ export const AUDIT_PAGE_SIZE = 20;
 
 const FILTERS = { resourceType: 'role' } as const;
 
+const NO_PAGES: InfiniteData<PaginatedResponse<AuditEvent>> = { pages: [], pageParams: [] };
+
 /** `403` por estado o por código: un `403` con otro `code` deniega igual. */
 export function isForbiddenError(error: ApiError): boolean {
   return error.status === 403 || error.code === 'FORBIDDEN';
@@ -35,7 +37,8 @@ export function auditEventsOf(data: InfiniteData<PaginatedResponse<AuditEvent>> 
  * `tenantId` es el de la sesión. El backend ya filtra por tenant; aquí se descarta además cualquier evento de otro, como
  * defensa en profundidad.
  *
- * Un `403` borra de la caché las páginas ya cargadas: ningún error posterior las recupera, solo una respuesta correcta.
+ * Un `403` borra de la caché las páginas ya cargadas: ni un error posterior ni una cancelación las recuperan, solo una
+ * respuesta correcta. Tampoco se reintenta, sea cual sea su status.
  *
  * Móntalo solo con `audit:read` confirmado: el hook pide la lista en cuanto se monta.
  */
@@ -44,6 +47,7 @@ export function useAuditEvents(tenantId: string) {
   const identity = useSessionIdentity();
   const queryClient = useQueryClient();
   const queryKey = auditEventKeys.list({ ...FILTERS, identity });
+  const defaultRetry = queryClient.getDefaultOptions().queries?.retry;
   const query = useInfiniteQuery({
     ...cursorQueryOptions({
       queryKey,
@@ -55,18 +59,32 @@ export function useAuditEvents(tenantId: string) {
           if (isForbiddenError(toApiError(error))) {
             // Aquí y no en un efecto: el borrado no depende de que la vista siga montada. `removeQueries` dejaría la vista
             // sin el error y `resetQueries` volvería a pedir la lista.
-            queryClient
-              .getQueryCache()
-              .find({ queryKey, exact: true })
-              ?.setState({ data: undefined, dataUpdatedAt: 0, error: null, status: 'pending' });
+            const cached = queryClient.getQueryCache().find({ queryKey, exact: true });
+            if (cached) {
+              // TanStack Query guarda el estado previo a la petición y lo restaura si se cancela con `revert`. `setState` no
+              // toca esa copia; `setQueryData` sí, así que una cancelación deja cero páginas en vez de las borradas.
+              queryClient.setQueryData(queryKey, NO_PAGES, { updatedAt: 0 });
+              cached.setState({ data: undefined, dataUpdatedAt: 0, error: null, status: 'pending' });
+            }
           }
           throw error;
         }
       },
     }),
     staleTime: 0,
+    // La política del cliente, salvo para un rechazo por permisos.
+    retry: (failureCount, error) =>
+      !isForbiddenError(toApiError(error)) && typeof defaultRetry === 'function' && defaultRetry(failureCount, error),
   });
-  const { data } = query;
+  // Una respuesta correcta trae al menos una página: cero es un `403` cuya petición se canceló antes de asentarse el error.
+  const isCleared = query.data?.pages.length === 0;
+  const data = isCleared ? undefined : query.data;
   const events = useMemo(() => auditEventsOf(data, tenantId), [data, tenantId]);
-  return { ...query, events };
+  return {
+    ...query,
+    data,
+    events,
+    isPending: query.isPending || (isCleared && query.isFetching),
+    isForbidden: query.error ? isForbiddenError(toApiError(query.error)) : isCleared && !query.isFetching,
+  };
 }
