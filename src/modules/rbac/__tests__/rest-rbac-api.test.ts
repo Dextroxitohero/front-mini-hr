@@ -1,7 +1,7 @@
-import { buildPage, mockErrorResponse, mockJsonResponse, mockNoContentResponse } from '@/shared/api/testing';
+import { buildPage, mockErrorResponse, mockJsonResponse, mockNoContentResponse, mockRawResponse } from '@/shared/api/testing';
 import { createTestApi } from '@/shared/api/query/testing';
 import { createRestRbacApi, type AuthorizationContext } from '../api';
-import { MOCK_ROLE_ASSIGNMENTS, MOCK_TENANT_ROLES, deriveAuthorizationContext } from '../mocks';
+import { MOCK_AUDIT_EVENTS, MOCK_ROLE_ASSIGNMENTS, MOCK_TENANT_ROLES, deriveAuthorizationContext } from '../mocks';
 import { MOCK_SESSIONS } from '@/shared/auth';
 
 describe('createRestRbacApi (contrato §11)', () => {
@@ -148,6 +148,25 @@ describe('createRestRbacApi (contrato §11)', () => {
       code: 'RBAC_SYSTEM_ROLE_IMMUTABLE',
       requestId: 'req-patch-422',
     });
+  });
+
+  it('GET /audit-events con resourceType, limit y cursor; descarta los campos fuera del tipo (FE-05-006)', async () => {
+    const event = MOCK_AUDIT_EVENTS[0]!;
+    const raw = { ...event, actorEmail: 'ana@example.invalid', changes: { permissionKeys: ['medical-records:read'] } };
+    const { api, calls } = createTestApi(mockJsonResponse(buildPage([raw], { limit: 20, nextCursor: 'def' })));
+
+    await expect(createRestRbacApi(api).listAuditEvents({ resourceType: 'role', limit: 20, cursor: 'abc' })).resolves.toEqual(
+      buildPage([event], { limit: 20, nextCursor: 'def' }),
+    );
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe('/api/v1/audit-events');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ resourceType: 'role', limit: '20', cursor: 'abc' });
+  });
+
+  it.each([404, 501])('GET /audit-events: un %i sin envelope conserva su estado', async (status) => {
+    const { api } = createTestApi(mockRawResponse('<html></html>', { status }));
+
+    await expect(createRestRbacApi(api).listAuditEvents({ resourceType: 'role' })).rejects.toMatchObject({ status });
   });
 
   it('GET /role-assignments?membershipId= (FE-05-004)', async () => {

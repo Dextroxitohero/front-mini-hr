@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { createFetchMock, mockJsonResponse } from '@/shared/api/testing';
 import { MOCK_SESSIONS, SessionProvider, type Session } from '@/shared/auth';
@@ -20,7 +21,9 @@ function renderPage(session: Session, source?: 'mock' | 'real') {
     <QueryClientProvider client={createTestQueryClient()}>
       <SessionProvider initialSession={session}>
         <RbacApiProvider source={source}>
-          <RolesPage />
+          <MemoryRouter>
+            <RolesPage />
+          </MemoryRouter>
         </RbacApiProvider>
       </SessionProvider>
     </QueryClientProvider>,

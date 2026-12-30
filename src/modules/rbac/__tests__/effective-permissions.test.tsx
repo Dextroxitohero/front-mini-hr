@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { renderWithQueryClient } from '@/shared/api/query/testing';
 import { Can, MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
 import { RbacApiProvider, RolesPage, effectivePermissionsKey, useRbacPermissionKeys, type AuthorizationContext, type RbacApi } from '..';
@@ -46,6 +47,7 @@ describe('permisos efectivos del módulo en usePermission/<Can> (FE-05-005)', ()
     expect(await screen.findByText('Roles de plataforma')).toBeInTheDocument();
     expect(screen.queryByText('Crear rol')).not.toBeInTheDocument();
     expect(keys()).toEqual({
+      auditRead: null,
       rolesRead: 'platform-roles:read',
       permissionsRead: 'platform-permissions:read',
       rolesCreate: null,
@@ -86,7 +88,9 @@ describe('permisos efectivos del módulo en usePermission/<Can> (FE-05-005)', ()
     const { queryClient } = renderWithQueryClient(
       <SessionProvider initialSession={tenantAdmin}>
         <RbacApiProvider api={api}>
-          <RolesPage />
+          <MemoryRouter>
+            <RolesPage />
+          </MemoryRouter>
         </RbacApiProvider>
       </SessionProvider>,
     );
@@ -108,7 +112,9 @@ describe('permisos efectivos del módulo en usePermission/<Can> (FE-05-005)', ()
     renderWithQueryClient(
       <SessionProvider initialSession={tenantAdmin}>
         <RbacApiProvider api={api}>
-          <RolesPage />
+          <MemoryRouter>
+            <RolesPage />
+          </MemoryRouter>
         </RbacApiProvider>
       </SessionProvider>,
     );

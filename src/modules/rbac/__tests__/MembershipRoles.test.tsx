@@ -1,5 +1,6 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
 import { notify } from '@/shared/ui/toast';
@@ -417,7 +418,7 @@ describe('Roles de una membresía (FE-05-004)', () => {
     const memberships = listMockMemberships(MOCK_SESSIONS.tenantAdmin);
 
     it('al elegir una membresía muestra sus roles; al cambiar de membresía descarta lo anterior', async () => {
-      const { user } = renderUi(<RolesPage />, mockApi(), memberships);
+      const { user } = renderUi(<MemoryRouter><RolesPage /></MemoryRouter>, mockApi(), memberships);
       const picker = await screen.findByRole('combobox', { name: 'Membresía' });
       await user.selectOptions(picker, 'Ana Torres (mock)');
       const list = await screen.findByRole('list', { name: 'Roles asignados a Ana Torres (mock)' });
@@ -433,13 +434,13 @@ describe('Roles de una membresía (FE-05-004)', () => {
       ['sin membresías que elegir', ALL, []],
       ['sin role-assignments:read', ['roles:read'], memberships],
     ])('%s no hay sección de asignación', async (_case, permissions, options) => {
-      renderUi(<RolesPage />, withPermissions(mockApi(), 'tenant', permissions), [...options]);
+      renderUi(<MemoryRouter><RolesPage /></MemoryRouter>, withPermissions(mockApi(), 'tenant', permissions), [...options]);
       expect(await screen.findByRole('table')).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Asignación de roles' })).not.toBeInTheDocument();
     });
 
     it('al cambiar la identidad de sesión se descarta la membresía elegida', async () => {
-      const { user } = renderUi(<RolesPage />, mockApi(), memberships);
+      const { user } = renderUi(<MemoryRouter><RolesPage /></MemoryRouter>, mockApi(), memberships);
       await user.selectOptions(await screen.findByRole('combobox', { name: 'Membresía' }), 'Ana Torres (mock)');
       expect(await screen.findByRole('heading', { name: 'Roles de Ana Torres (mock)' })).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Cambiar de tenant' }));

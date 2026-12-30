@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, type Session } from '@/shared/auth';
 import { RbacApiProvider, RolesPage, type RbacApi } from '..';
@@ -11,7 +12,9 @@ function renderRolesPage(api: RbacApi, session: Session | null = MOCK_SESSIONS.t
     ...renderWithQueryClient(
       <SessionProvider initialSession={session}>
         <RbacApiProvider api={api}>
-          <RolesPage />
+          <MemoryRouter>
+            <RolesPage />
+          </MemoryRouter>
         </RbacApiProvider>
       </SessionProvider>,
     ),
@@ -52,7 +55,7 @@ describe('RolesPage', () => {
       'Administra el tenant: usuarios, roles y configuración.',
       'Sistema (protegido: no se puede editar ni eliminar)',
       'Tenant',
-      '9',
+      '10',
       'Ver permisos',
       'ProtegidoSin acciones: Los roles de sistema no se pueden editar ni eliminar.',
     ]);

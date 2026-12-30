@@ -2,6 +2,7 @@ import { act, renderHook, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, type Session } from '@/shared/auth';
 import { notify } from '@/shared/ui/toast';
@@ -49,7 +50,9 @@ function renderPage(api: RbacApi, session: Session = MOCK_SESSIONS.tenantAdmin) 
     ...renderWithQueryClient(
       <SessionProvider initialSession={session}>
         <RbacApiProvider api={api}>
-          <RolesPage />
+          <MemoryRouter>
+            <RolesPage />
+          </MemoryRouter>
         </RbacApiProvider>
       </SessionProvider>,
       { queryClient },

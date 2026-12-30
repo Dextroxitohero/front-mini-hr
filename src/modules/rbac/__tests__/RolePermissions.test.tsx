@@ -1,5 +1,6 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
 import { notify } from '@/shared/ui/toast';
@@ -71,7 +72,9 @@ function renderPage(api: RbacApi, session: Session = MOCK_SESSIONS.tenantAdmin) 
       <SessionProvider initialSession={session}>
         <SessionSwitcher />
         <RbacApiProvider api={api}>
-          <RolesPage />
+          <MemoryRouter>
+            <RolesPage />
+          </MemoryRouter>
         </RbacApiProvider>
       </SessionProvider>,
       { queryClient },
@@ -119,10 +122,11 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
         'roles',
         'permissions',
         'role-assignments',
+        'audit',
         'employees',
         'profile',
       ]);
-      expect(within(table).getAllByRole('checkbox')).toHaveLength(10);
+      expect(within(table).getAllByRole('checkbox')).toHaveLength(11);
       expect(within(table).getByRole('checkbox', { name: 'Ver roles del tenant (roles:read)' })).toBeChecked();
       expect(box(table, 'employees:read')).toBeChecked();
       expect(box(table, 'roles:create')).not.toBeChecked();
