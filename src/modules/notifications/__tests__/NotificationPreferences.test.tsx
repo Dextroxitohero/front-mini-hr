@@ -43,9 +43,18 @@ function deferred<T>() {
 function lastingClient() {
   const client = createTestQueryClient();
   const defaults = client.getDefaultOptions();
-  client.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, gcTime: 60_000 } });
+  client.setDefaultOptions({
+    queries: { ...defaults.queries, gcTime: 60_000 },
+    mutations: { ...defaults.mutations, gcTime: 60_000 },
+  });
   return client;
 }
+/** Resuelve una respuesta tardía y espera a que se pinte: TanStack Query avisa a React en una macrotarea posterior. */
+const settle = (respond: () => void) =>
+  act(async () => {
+    respond();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
 const preferenceQueries = (client: QueryClient) => client.getQueryCache().findAll({ queryKey: ['notification-preferences'] });
 const refetchAll = (client: QueryClient) => act(() => client.invalidateQueries({ queryKey: ['notification-preferences'] }));
 
@@ -161,10 +170,22 @@ describe('guardar', () => {
     const stale = deferred<NotificationPreferenceList>();
     get.mockReturnValueOnce(stale.promise);
     act(() => void queryClient.invalidateQueries({ queryKey: ['notification-preferences'] }));
+    expect(get).toHaveBeenCalledTimes(2);
     await user.click(saveButton());
     await waitFor(() => expect(heading()).toHaveFocus());
-    await act(async () => stale.resolve({ items: [OTP, INVITATION, WELCOME] }));
+    await settle(() => stale.resolve({ items: [OTP, INVITATION, WELCOME] }));
     expect(toggle('Invitación')).not.toBeChecked();
+  });
+
+  it('al salir, la respuesta no se queda en la caché de mutaciones', async () => {
+    const queryClient = lastingClient();
+    const { user } = renderPage(mockApi().api, { queryClient });
+    await user.click(await loaded());
+    await user.click(saveButton());
+    await waitFor(() => expect(heading()).toHaveFocus());
+    await user.click(screen.getByRole('link', { name: 'Mi perfil' }));
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
+    queryClient.clear();
   });
 });
 
@@ -176,6 +197,7 @@ describe('error al guardar', () => {
     [422, 'VALIDATION_FAILED', INTERNAL, /Alguno de los cambios no es válido/],
     [503, 'SERVICE_UNAVAILABLE', 'El servicio no está disponible.', /El servicio no está disponible\./],
     [401, 'UNAUTHENTICATED', 'Tu sesión no es válida.', /Tu sesión no es válida\./],
+    [403, 'FORBIDDEN', 'No tienes permiso.', /No tienes permiso\./],
   ])('%s %s: mensaje seguro con folio, y los cambios siguen ahí para reenviarlos', async (status, code, message, text) => {
     const success = jest.spyOn(notify, 'success');
     const { api, get, put } = mockApi();
@@ -191,8 +213,8 @@ describe('error al guardar', () => {
     expect(alert).toHaveTextContent('req-put');
     expect(alert).not.toHaveTextContent(/SELECT|detalle_interno/);
     expect(success).not.toHaveBeenCalled();
-    // Vuelve a pedir la lista, salvo sin sesión.
-    await waitFor(() => expect(get).toHaveBeenCalledTimes(status === 401 ? 1 : 2));
+    // Vuelve a pedir la lista, salvo sin acceso.
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(status === 401 || status === 403 ? 1 : 2));
     expect(toggle('Invitación')).not.toBeChecked();
 
     await user.click(saveButton());
@@ -200,6 +222,82 @@ describe('error al guardar', () => {
     expect(put).toHaveBeenCalledTimes(2);
     expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('con la vista abierta el fallo sale una sola vez: en la vista y en ningún toast', async () => {
+    const toast = jest.spyOn(notify, 'error');
+    const globalToast = jest.fn();
+    const { api, put } = mockApi();
+    const { user } = renderPage(api, { queryClient: createTestQueryClient({ notifyError: globalToast }) });
+    await user.click(await loaded());
+    put.mockRejectedValueOnce(createMockError({ status: 503, code: 'SERVICE_UNAVAILABLE' }));
+    await user.click(saveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_FAILED);
+    expect(globalToast).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('salir con un guardado en curso', () => {
+  let auth!: ReturnType<typeof useSession>;
+  function Controls() {
+    auth = useSession();
+    return null;
+  }
+  const FAILURE = createMockError({ status: 422, code: 'VALIDATION_FAILED', message: 'detalle_interno', requestId: 'req-put' });
+
+  /** Guarda, sale a «Mi perfil» y deja el `PUT` sin responder. */
+  async function leaveWhileSaving(queryClient?: QueryClient) {
+    const toast = jest.spyOn(notify, 'error');
+    const { api, put } = mockApi();
+    const pending = deferred<NotificationPreferenceList>();
+    put.mockReturnValueOnce(pending.promise);
+    const { user } = renderPage(api, { extra: <Controls />, ...(queryClient && { queryClient }) });
+    await user.click(await loaded());
+    await user.click(saveButton());
+    await user.click(screen.getByRole('link', { name: 'Mi perfil' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mi perfil' })).toBeInTheDocument();
+    return { toast, pending, user };
+  }
+  const expectAnnounced = (toast: jest.SpyInstance) =>
+    expect(toast.mock.calls).toEqual([
+      [SAVE_FAILED, { description: 'Alguno de los cambios no es válido. Revisa la lista e intenta de nuevo.', requestId: 'req-put' }],
+    ]);
+
+  it('si falla, lo anuncia una vez con un toast seguro y con folio', async () => {
+    const { toast, pending } = await leaveWhileSaving();
+    await settle(() => pending.reject(FAILURE));
+    expectAnnounced(toast);
+  });
+
+  it('también si la persona ya volvió a la página', async () => {
+    const queryClient = lastingClient();
+    const { toast, pending, user } = await leaveWhileSaving(queryClient);
+    await user.click(screen.getByRole('link', { name: 'Mis preferencias' }));
+    await loaded();
+    await settle(() => pending.reject(FAILURE));
+    expectAnnounced(toast);
+    queryClient.clear();
+  });
+
+  it('si se guarda, no avisa de ningún fallo', async () => {
+    const { toast, pending } = await leaveWhileSaving();
+    await settle(() => pending.resolve({ items: [OTP, { ...INVITATION, allowed: false }, WELCOME] }));
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  // Con el mismo `QueryClient`, el caso más exigente: en la app cada identidad tiene el suyo.
+  it.each([
+    ['otro usuario', () => auth.signIn({ ...SESSION, userId: 'otro' })],
+    ['el mismo usuario en otro tenant', () => auth.signIn({ ...SESSION, tenantId: 'mock-other-tenant' })],
+    ['sesión cerrada', () => auth.signOut()],
+  ])('%s: el fallo no se anuncia', async (_label, change) => {
+    const queryClient = lastingClient();
+    const { toast, pending } = await leaveWhileSaving(queryClient);
+    act(change);
+    await settle(() => pending.reject(FAILURE));
+    expect(toast).not.toHaveBeenCalled();
+    queryClient.clear();
   });
 });
 
@@ -290,6 +388,23 @@ describe('identidad', () => {
     expect(success).not.toHaveBeenCalled();
     expect(toggle('Invitación')).toBeChecked();
     expect(preferenceQueries(queryClient)).toHaveLength(1);
+    queryClient.clear();
+  });
+
+  it('si falla un guardado en vuelo de la anterior, tampoco se anuncia', async () => {
+    const toast = jest.spyOn(notify, 'error');
+    const queryClient = lastingClient();
+    const { api, put } = mockApi();
+    const { user } = renderPage(api, { queryClient, extra: <Controls /> });
+    await user.click(await loaded());
+    const pending = deferred<NotificationPreferenceList>();
+    put.mockReturnValueOnce(pending.promise);
+    await user.click(saveButton());
+    act(() => auth.signIn(OTHER));
+    await loaded();
+    await settle(() => pending.reject(createMockError({ status: 500, code: 'INTERNAL_ERROR' })));
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     queryClient.clear();
   });
 

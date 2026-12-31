@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
-import { useSessionIdentity } from '@/modules/rbac';
+import { useQueryClient } from '@tanstack/react-query';
+import { effectivePermissionsKey, useSessionIdentity } from '@/modules/rbac';
 import type { ApiError } from '@/shared/api';
 import { toApiError } from '@/shared/api/query';
 import { Button } from '@/shared/ui/components/button';
@@ -14,6 +15,8 @@ import {
   useUpdateNotificationPreferences,
 } from '../hooks/useNotificationPreferences';
 
+const SAVE_ERROR_TITLE = 'No pudimos guardar tus preferencias';
+
 /** Textos propios para los códigos de §12.2; `details` no se muestra. El resto usa el mensaje seguro del error (§5). */
 function saveErrorDescription(error: ApiError): string {
   switch (error.code) {
@@ -26,18 +29,29 @@ function saveErrorDescription(error: ApiError): string {
   }
 }
 
-function Preferences({ focusTarget }: { focusTarget: RefObject<HTMLElement | null> }) {
+/**
+ * Dice si la sesión sigue siendo la de `identity`, también cuando la vista ya no está montada y no puede leer la sesión. Todas
+ * las áreas protegidas observan los permisos efectivos con la identidad vigente en la key (`effectivePermissionsQuery`), así que
+ * sin un observador para esa identidad la sesión cambió, se cerró o no se puede saber: en la duda, `false`.
+ */
+function useIsCurrentIdentity(identity: string): () => boolean {
+  const queryClient = useQueryClient();
+  return () =>
+    queryClient.getQueryCache().find({ queryKey: [...effectivePermissionsKey, identity], exact: true, type: 'active' }) !== undefined;
+}
+
+function Preferences({ identity, focusTarget }: { identity: string; focusTarget: RefObject<HTMLElement | null> }) {
   const { preferences, error, isFetching, refetch } = useNotificationPreferences();
   const { save, isSaving } = useUpdateNotificationPreferences();
   // Aquí y no en el formulario: los cambios sobreviven a que la lista falle y se vuelva a cargar.
   const [draft, setDraft] = useState<PreferenceDraft>(() => new Map());
   const [saveError, setSaveError] = useState<ApiError | null>(null);
+  const isCurrentIdentity = useIsCurrentIdentity(identity);
   const submitRef = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
-      // Con otra identidad, el resultado de un guardado en vuelo no se anuncia.
       mounted.current = false;
     };
   }, []);
@@ -78,6 +92,10 @@ function Preferences({ focusTarget }: { focusTarget: RefObject<HTMLElement | nul
       failure = toApiError(raw);
     }
     if (!mounted.current) {
+      // Ya no hay vista donde mostrar el fallo: sin el aviso, el cambio se perdería en silencio. A otra identidad no se le anuncia.
+      if (failure && isCurrentIdentity()) {
+        notify.error(SAVE_ERROR_TITLE, { description: saveErrorDescription(failure), requestId: failure.requestId });
+      }
       return;
     }
     setSaveError(failure);
@@ -100,7 +118,7 @@ function Preferences({ focusTarget }: { focusTarget: RefObject<HTMLElement | nul
     >
       {saveError && !isSaving ? (
         <ErrorState
-          title="No pudimos guardar tus preferencias"
+          title={SAVE_ERROR_TITLE}
           description={saveErrorDescription(saveError)}
           requestId={saveError.requestId}
         />
@@ -138,7 +156,7 @@ export function NotificationPreferencesPage() {
         <p className="text-sm text-muted-foreground">Elige qué mensajes quieres recibir. Los cambios se aplican al guardar.</p>
       </header>
       {/* Con la identidad como key, los cambios sin guardar y los errores tampoco pasan a otra persona. */}
-      <Preferences key={identity} focusTarget={headingRef} />
+      <Preferences key={identity} identity={identity} focusTarget={headingRef} />
     </div>
   );
 }

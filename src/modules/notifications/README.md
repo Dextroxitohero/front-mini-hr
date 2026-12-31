@@ -59,6 +59,7 @@ reintento, no la lectura: el mensaje sigue visible, la acción desaparece y se v
   `changedPreferences` los excluye del `PUT`.
 - **Guardar** envía solo las combinaciones que difieren de lo guardado. La respuesta sustituye a la caché, así que debe traer todas
   las combinaciones, como el `GET`. Tras un error los cambios se conservan y, salvo `401` o `403`, se vuelve a pedir la lista.
+  Si la persona salió de la página durante el guardado, el fallo se anuncia con un toast, salvo que la identidad haya cambiado.
 - **Identidad**: la key de caché termina en la identidad de sesión; al cambiar se eliminan las preferencias, los cambios sin guardar y
   el error de la anterior. Un `401` al leer también las borra de la caché.
 

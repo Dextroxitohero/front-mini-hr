@@ -53,11 +53,16 @@ function renderRoute(api: NotificationsApi, path: string, options: Omit<Paramete
 
 /** Permisos efectivos de la sesión, modificables durante la prueba. */
 let permissions: string[];
+let getEffectivePermissions: jest.Mock;
 beforeEach(() => {
   permissions = ['notifications:read', 'notifications:retry'];
+  getEffectivePermissions = jest.fn();
   provideRbacApi((session) => ({
     ...createMockRbacApi({ session }),
-    getEffectivePermissions: async () => ({ ...deriveAuthorizationContext(session!), permissions }) as never,
+    getEffectivePermissions: getEffectivePermissions.mockImplementation(async () => ({
+      ...deriveAuthorizationContext(session!),
+      permissions,
+    })),
   }));
 });
 afterEach(() => focusManager.setFocused(undefined));
@@ -169,14 +174,22 @@ describe('filtros rápidos', () => {
 
 describe('cuándo existe «Reintentar»', () => {
   it.each([
-    ['retryable: false', { ...FAILED, retryable: false }, true],
-    ['un estado distinto de failed', { ...FAILED, status: 'sent' }, true],
-    ['sin notifications:retry', FAILED, false],
-  ])('%s: ausente', async (_label, message, canRetry) => {
-    if (!canRetry) {
-      permissions = ['notifications:read'];
-    }
-    renderRoute(mockApi([message]).api, DETAIL);
+    ['queued', false, 'En cola'],
+    ['sent', false, 'Enviado'],
+    ['sent', true, 'Enviado'],
+    ['delivered', false, 'Entregado'],
+    ['failed', false, 'Fallido'],
+    ['failed', true, 'Fallido · reintentable'],
+  ])('detalle con %s (retryable: %s): «%s», y la acción solo con failed y reintentable', async (value, retryable, label) => {
+    renderRoute(mockApi([{ ...FAILED, status: value, retryable }]).api, DETAIL);
+    await main().findByText(RECIPIENT);
+    expect(status()?.textContent).toBe(label);
+    expect(screen.queryAllByRole('button', { name: 'Reintentar' })).toHaveLength(value === 'failed' && retryable ? 1 : 0);
+  });
+
+  it('sin notifications:retry: ausente', async () => {
+    permissions = ['notifications:read'];
+    renderRoute(mockApi([FAILED]).api, DETAIL);
     await main().findByText(RECIPIENT);
     expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
   });
@@ -241,9 +254,14 @@ describe('reintentar', () => {
     const stale = deferred<NotificationMessage>();
     get.mockReturnValueOnce(stale.promise);
     refocusWindow();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     await confirmRetry(user);
     await waitFor(() => expect(status()).toHaveTextContent('En cola'));
-    await act(async () => stale.resolve(FAILED));
+    // TanStack Query avisa a React en una macrotarea posterior: sin esperarla se comprobaría antes de pintar la respuesta tardía.
+    await act(async () => {
+      stale.resolve(FAILED);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     expect(status()).toHaveTextContent('En cola');
   });
 
@@ -316,7 +334,26 @@ describe('reintentar', () => {
     expect(get).toHaveBeenCalledTimes(1);
   });
 
-  it('403: sin permiso; retira la acción, conserva el mensaje y vuelve a pedir los permisos', async () => {
+  it('403 con los permisos sin cambios: los vuelve a pedir y la acción no reaparece', async () => {
+    const { api, retry } = mockApi([FAILED]);
+    const { user } = renderRoute(api, DETAIL);
+    await main().findByText(RECIPIENT);
+    expect(getEffectivePermissions).toHaveBeenCalledTimes(1);
+    const reloaded = deferred<void>();
+    const respond = getEffectivePermissions.getMockImplementation()!;
+    getEffectivePermissions.mockImplementationOnce(() => reloaded.promise.then(respond));
+    retry.mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
+    await confirmRetry(user);
+    await waitFor(() => expect(getEffectivePermissions).toHaveBeenCalledTimes(2));
+    await act(async () => reloaded.resolve());
+    expect(await main().findByText(RECIPIENT)).toBeInTheDocument();
+    expect(permissions).toContain('notifications:retry');
+    expect(screen.getByText('No tienes permiso para reintentar este mensaje.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('403 porque perdió notifications:retry: sin permiso, sin acción y con el mensaje visible', async () => {
     const { api, retry } = mockApi([FAILED]);
     const { user } = renderRoute(api, DETAIL);
     retry.mockImplementationOnce(async () => {
