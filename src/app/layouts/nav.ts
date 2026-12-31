@@ -1,4 +1,10 @@
-import { House, Building2, Users, UserRound, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Bell, House, Building2, SlidersHorizontal, Users, UserRound, ShieldCheck, type LucideIcon } from 'lucide-react';
+import {
+  EMPLOYEE_NOTIFICATION_PREFERENCES_PATH,
+  NOTIFICATIONS_PATH,
+  NOTIFICATIONS_PERMISSIONS,
+  NOTIFICATION_PREFERENCES_PATH,
+} from '@/modules/notifications';
 import { RBAC_PERMISSIONS } from '@/modules/rbac';
 import { hasPermission, type EffectivePermissions, type PermissionKey } from '@/shared/auth';
 
@@ -10,15 +16,15 @@ export interface NavItem {
   end?: boolean;
   /**
    * Permiso efectivo que exige la entrada, del mismo ámbito que el menú. Sin él, la entrada se ve con cualquier sesión del
-   * ámbito: es el caso de los módulos que aún no tienen permisos en el catálogo.
+   * ámbito: es el caso de los módulos que aún no tienen permisos en el catálogo y de lo que solo requiere sesión (§12.4).
    */
   permission?: PermissionKey;
 }
 
 /**
  * Navegación por ámbito. Los módulos de dominio (P1+) agregan aquí sus entradas junto con
- * sus rutas. Las que hoy no llevan `permission` son de módulos sin permisos en el catálogo: al llegar
- * cada módulo, su tarea añade aquí el `permission`.
+ * sus rutas. Las que hoy no llevan `permission` son de módulos sin permisos en el catálogo (al llegar
+ * cada módulo, su tarea añade aquí el `permission`) o «Mis preferencias», que solo requiere sesión.
  *
  * Los menús de plataforma y de tenant son conjuntos separados (05-rbac reglas 2 y 3): `platform-*` solo en `PLATFORM_NAV`,
  * y ninguna entrada de tenant en él. Lo comprueba `__tests__/nav-permissions.test.tsx`.
@@ -33,11 +39,15 @@ export const TENANT_NAV: readonly NavItem[] = [
   { to: '/app', label: 'Inicio', icon: House, end: true },
   { to: '/app/empleados', label: 'Empleados', icon: Users },
   { to: '/app/roles', label: 'Roles', icon: ShieldCheck, permission: RBAC_PERMISSIONS.rolesRead },
+  // `end`: sin él se marcaría como página actual también en «Mis preferencias», que tiene su propia entrada.
+  { to: NOTIFICATIONS_PATH, label: 'Notificaciones', icon: Bell, end: true, permission: NOTIFICATIONS_PERMISSIONS.read },
+  { to: NOTIFICATION_PREFERENCES_PATH, label: 'Mis preferencias', icon: SlidersHorizontal },
 ];
 
 export const EMPLOYEE_NAV: readonly NavItem[] = [
   { to: '/me', label: 'Inicio', icon: House, end: true },
   { to: '/me/perfil', label: 'Mi perfil', icon: UserRound },
+  { to: EMPLOYEE_NOTIFICATION_PREFERENCES_PATH, label: 'Mis preferencias', icon: SlidersHorizontal },
 ];
 
 /**

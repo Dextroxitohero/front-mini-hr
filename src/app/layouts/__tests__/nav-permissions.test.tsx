@@ -4,6 +4,7 @@ import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-rout
 import { EMPLOYEE_NAV, PLATFORM_NAV, TENANT_NAV, type NavItem } from '@/app/layouts';
 import { SessionScopedQueryProvider } from '@/app/providers';
 import { AppRoutes } from '@/app/router';
+import { NOTIFICATIONS_PERMISSIONS } from '@/modules/notifications';
 import { RBAC_PERMISSIONS, effectivePermissionsKey, type AuthorizationContext } from '@/modules/rbac';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
 import { createTestQueryClient } from '@/shared/api/query/testing';
@@ -14,7 +15,7 @@ import { visibleNavItems } from '../nav';
 
 const { superadmin: SUPERADMIN, tenantAdmin: TENANT_ADMIN, employee: EMPLOYEE } = MOCK_SESSIONS;
 
-const ALL_KEYS = Object.values(RBAC_PERMISSIONS);
+const ALL_KEYS: string[] = [...Object.values(RBAC_PERMISSIONS), ...Object.values(NOTIFICATIONS_PERMISSIONS)];
 const PLATFORM_KEYS = ALL_KEYS.filter((key) => key.startsWith('platform-'));
 const TENANT_KEYS = ALL_KEYS.filter((key) => !key.startsWith('platform-'));
 
@@ -26,8 +27,11 @@ const MATRIX = [
   ['tenant', '/app', 'Inicio', null],
   ['tenant', '/app/empleados', 'Empleados', null],
   ['tenant', '/app/roles', 'Roles', 'roles:read'],
+  ['tenant', '/app/notificaciones', 'Notificaciones', 'notifications:read'],
+  ['tenant', '/app/notificaciones/preferencias', 'Mis preferencias', null],
   ['self', '/me', 'Inicio', null],
   ['self', '/me/perfil', 'Mi perfil', null],
+  ['self', '/me/notificaciones', 'Mis preferencias', null],
 ] as const;
 
 const NAV: Record<AppScope, readonly NavItem[]> = { platform: PLATFORM_NAV, tenant: TENANT_NAV, self: EMPLOYEE_NAV };
@@ -139,6 +143,10 @@ describe('regla 3: plataforma y tenant no se mezclan', () => {
     }
   });
 
+  it('plataforma no tiene ninguna entrada de notificaciones', () => {
+    expect(PLATFORM_NAV.filter(({ to, permission }) => /notifi/.test(`${to} ${permission}`))).toEqual([]);
+  });
+
   it('SuperAdmin con todos los permisos, también los de tenant, solo ve entradas de plataforma', async () => {
     provideEffective(async (session) => context(session, ALL_KEYS));
     renderAppRoutes({ initialPath: '/admin', session: SUPERADMIN });
@@ -176,7 +184,7 @@ describe('menú de cada layout según el permiso efectivo', () => {
     await user.click(await screen.findByRole('button', { name: 'Abrir menú' }));
     const dialog = await screen.findByRole('dialog', { name: 'Menú' });
     await settle();
-    expect(within(dialog).getAllByRole('link').map((link) => link.textContent)).toEqual(['Inicio', 'Empleados']);
+    expect(within(dialog).getAllByRole('link').map((link) => link.textContent)).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
   });
 
   it('un solo provider: el menú y las páginas comparten adaptador y consulta de permisos', async () => {
@@ -196,8 +204,8 @@ describe('menú de cada layout según el permiso efectivo', () => {
 });
 
 describe('falla cerrada según la tabla de estados de permissions.ts', () => {
-  const OPEN = ['Inicio', 'Empleados'];
-  const ALL = [...OPEN, 'Roles'];
+  const OPEN = ['Inicio', 'Empleados', 'Mis preferencias'];
+  const ALL = ['Inicio', 'Empleados', 'Roles', 'Notificaciones', 'Mis preferencias'];
   const never = () => new Promise<never>(() => undefined);
   const unavailable = () => createMockError({ status: 500, code: 'INTERNAL_ERROR' });
   const invalidate = (client: QueryClient) => act(() => void client.invalidateQueries({ queryKey: effectivePermissionsKey }));
@@ -313,12 +321,12 @@ describe('cambio de identidad', () => {
       </SessionScopedQueryProvider>,
       { initialPath: '/app', session: TENANT_ADMIN },
     );
-    await waitFor(() => expect(menuLabels()).toContain('Roles'));
+    await waitFor(() => expect(menuLabels()).toEqual(expect.arrayContaining(['Roles', 'Notificaciones'])));
 
     act(() => signIn(OTHER));
-    expect(menuLabels()).toEqual(['Inicio', 'Empleados']);
+    expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
     await settle();
-    expect(menuLabels()).toEqual(['Inicio', 'Empleados']);
+    expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
   });
 
   it('tampoco si compartieran QueryClient y se conservaran los datos previos', async () => {
@@ -326,12 +334,12 @@ describe('cambio de identidad', () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryDefaults(effectivePermissionsKey, { placeholderData: keepPreviousData });
     renderAppRoutes({ initialPath: '/app', session: TENANT_ADMIN, queryClient, extra: <Controls /> });
-    await waitFor(() => expect(menuLabels()).toContain('Roles'));
+    await waitFor(() => expect(menuLabels()).toEqual(expect.arrayContaining(['Roles', 'Notificaciones'])));
 
     act(() => signIn(OTHER));
-    expect(menuLabels()).toEqual(['Inicio', 'Empleados']);
+    expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
     await settle();
-    expect(menuLabels()).toEqual(['Inicio', 'Empleados']);
+    expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
   });
 });
 
@@ -383,7 +391,7 @@ describe('/me (ámbito self)', () => {
     renderAppRoutes({ initialPath: '/me', session: EMPLOYEE, queryClient: createTestQueryClient({ notifyError }) });
     await waitFor(() => expect(effective).toHaveBeenCalledTimes(1));
     await settle();
-    expect(menuLabels()).toEqual(['Inicio', 'Mi perfil']);
+    expect(menuLabels()).toEqual(['Inicio', 'Mi perfil', 'Mis preferencias']);
     expect(screen.getByRole('heading', { level: 1, name: 'Mi portal' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(notifyError).not.toHaveBeenCalled();

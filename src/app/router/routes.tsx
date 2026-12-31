@@ -5,6 +5,12 @@ import { MockLoginPage } from './pages/MockLoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ProtectedArea } from './ProtectedArea';
+import {
+  NotificationPreferencesPage,
+  NotificationsHistoryPage,
+  NotificationsLayout,
+  NotificationsPage,
+} from '@/modules/notifications';
 import { RolesAuditPage, RolesPage } from '@/modules/rbac';
 
 /**
@@ -43,6 +49,15 @@ export const routes: RouteObject[] = [
       { path: 'empleados', element: <PlaceholderPage title="Empleados" /> },
       { path: 'roles', element: <RolesPage /> },
       { path: 'roles/auditoria', element: <RolesAuditPage /> },
+      {
+        path: 'notificaciones',
+        element: <NotificationsLayout />,
+        children: [
+          { index: true, element: <NotificationsPage /> },
+          { path: 'historial', element: <NotificationsHistoryPage /> },
+          { path: 'preferencias', element: <NotificationPreferencesPage /> },
+        ],
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
@@ -56,6 +71,11 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <PlaceholderPage title="Mi portal" /> },
       { path: 'perfil', element: <PlaceholderPage title="Mi perfil" /> },
+      {
+        path: 'notificaciones',
+        element: <NotificationsLayout />,
+        children: [{ index: true, element: <NotificationPreferencesPage /> }],
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

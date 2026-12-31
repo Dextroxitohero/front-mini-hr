@@ -11,8 +11,8 @@ beforeEach(() => {
 describe('layouts por ámbito', () => {
   it.each([
     ['superadmin', '/admin', 'Plataforma', ['Inicio', 'Tenants', 'Roles']],
-    ['tenantAdmin', '/app', 'Empresa', ['Inicio', 'Empleados', 'Roles']],
-    ['employee', '/me', 'Mi portal', ['Inicio', 'Mi perfil']],
+    ['tenantAdmin', '/app', 'Empresa', ['Inicio', 'Empleados', 'Roles', 'Mis preferencias']],
+    ['employee', '/me', 'Mi portal', ['Inicio', 'Mi perfil', 'Mis preferencias']],
   ] as const)('%s ve el layout "%s" con sus landmarks y navegación', async (id, path, area, links) => {
     renderAppRoutes({ initialPath: path, session: MOCK_SESSIONS[id] });
 
