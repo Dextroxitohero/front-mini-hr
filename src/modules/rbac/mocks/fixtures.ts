@@ -232,7 +232,7 @@ export const MOCK_AUDIT_EVENTS: readonly AuditEvent[] = /* @__PURE__ */ withOthe
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
  * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007);
  *   crear roles personalizados (FE-05-002); ver, asignar y revocar roles de membresías (FE-05-004); ver la auditoría
- *   (FE-05-006). A propósito no
+ *   (FE-05-006); ver y reintentar notificaciones (07-notifications, §12.4). A propósito no
  *   incluye todo el catálogo (`employees:read`, `profile:read`): permite probar la regla 6 (sin escalamiento).
  * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
@@ -249,6 +249,8 @@ export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly Perm
     'role-assignments:create',
     'role-assignments:delete',
     'audit:read',
+    'notifications:read',
+    'notifications:retry',
   ],
   superadmin: ['platform-roles:read', 'platform-permissions:read'],
   employee: [],

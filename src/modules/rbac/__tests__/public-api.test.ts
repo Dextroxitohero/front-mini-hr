@@ -80,6 +80,8 @@ describe('API pública de @/modules/rbac', () => {
       rbac.applyPermissionChanges,
       rbac.hasSamePermissions,
       rbac.isRoleMutable,
+      rbac.usePermissionsGate,
+      rbac.PermissionsErrorState,
       rbac.MembershipRolesPanel,
       rbac.MembershipRolesSection,
       rbac.useMembershipOptions,
@@ -97,6 +99,16 @@ describe('API pública de @/modules/rbac', () => {
     expect(mocks.MOCK_ROLES).toEqual([...mocks.MOCK_PLATFORM_ROLES, ...mocks.MOCK_TENANT_ROLES]);
     expect(mocks.MOCK_PERMISSIONS.length).toBeGreaterThan(0);
     expect(mocks.MOCK_EFFECTIVE_PERMISSIONS.employee).toEqual([]);
+    // Los permisos de notificaciones son de tenant (§12.4): ni plataforma ni autoservicio los reciben.
+    const withNotifications = Object.entries(mocks.MOCK_EFFECTIVE_PERMISSIONS).map(([role, keys]) => [
+      role,
+      keys.filter((key) => key.startsWith('notifications:')),
+    ]);
+    expect(Object.fromEntries(withNotifications)).toEqual({
+      tenant_admin: ['notifications:read', 'notifications:retry'],
+      superadmin: [],
+      employee: [],
+    });
     expect(mocks.MOCK_SESSION_ROLE_IDS.tenant_admin).toBe('role-tenant-admin');
     expect(mocks.MOCK_ROLE_ASSIGNMENTS.map((assignment) => assignment.roleId)).toContain('role-tenant-supervisor');
     expect(mocks.createMockError({ status: 404, code: 'NOT_FOUND' })).toMatchObject({ status: 404, code: 'NOT_FOUND' });

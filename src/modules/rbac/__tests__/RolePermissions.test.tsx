@@ -27,7 +27,8 @@ import {
 const ADMIN_ROLE = MOCK_TENANT_ROLES[0]!;
 const SUPERVISOR_ROLE = MOCK_TENANT_ROLES[2]!;
 const PAYROLL_ROLE = MOCK_TENANT_ROLES[3]!;
-const ACTOR_PERMISSIONS = MOCK_EFFECTIVE_PERMISSIONS.tenant_admin;
+/** Los que la matriz puede mostrar: el catálogo mock (`MOCK_PERMISSIONS`) aún no incluye los de notificaciones (§12.4). */
+const ACTOR_PERMISSIONS = MOCK_EFFECTIVE_PERMISSIONS.tenant_admin.filter((key) => !key.startsWith('notifications:'));
 const NOT_HELD = 'No posees este permiso: no puedes otorgarlo ni quitarlo.';
 
 function mockApi(options: Partial<MockRbacApiOptions> = {}) {

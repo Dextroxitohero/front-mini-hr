@@ -97,7 +97,7 @@ describe('validación de la forma', () => {
     ...Object.keys(MESSAGE).map((key): [string, unknown] => [`sin ${key}`, without(key)]),
     ['id vacío', { ...MESSAGE, id: ' ' }],
     ['status no es texto', { ...MESSAGE, status: 3 }],
-    ['recipient null', { ...MESSAGE, recipient: null }],
+    ['recipient no es texto', { ...MESSAGE, recipient: 5 }],
     ['attempts negativo', { ...MESSAGE, attempts: -1 }],
     ['templateVersion decimal', { ...MESSAGE, templateVersion: 1.5 }],
     ['createdAt sin zona', { ...MESSAGE, createdAt: '2026-12-31T18:30:00' }],
@@ -143,7 +143,7 @@ describe('validación de la forma', () => {
 });
 
 describe('recipient: solo pasa lo que viene enmascarado', () => {
-  it.each(['j***@d***.com', 'j***z@d***o.com.mx', '***@***.io', 'jo*****@d***.xn--p1ai'])('%s se muestra tal cual', async (recipient) => {
+  it.each(['j***@d***.com', 'a***@e***.com.mx', '7***@3***.xn--p1ai', 'ñ***@m***.empresa.com'])('%s se muestra tal cual', async (recipient) => {
     expect(isMaskedRecipient(recipient)).toBe(true);
     await expect(setup(mockJsonResponse({ ...MESSAGE, recipient })).rest.getMessage('m')).resolves.toMatchObject({ recipient });
   });
@@ -152,9 +152,19 @@ describe('recipient: solo pasa lo que viene enmascarado', () => {
     ['dirección completa', 'juan.perez@empresa.com'],
     ['dominio en claro', 'j***@empresa.com'],
     ['nombre en claro', 'juan.perez@d***.com'],
-    ['nombre casi completo', 'juan.per***@d***.com'],
-    ['empresa en un subdominio', 'j***@d***.empresa.com'],
-    ['un solo asterisco', 'j*@d*.com'],
+    ['dos caracteres del nombre', 'ju***@d***.com'],
+    ['dos caracteres del dominio', 'j***@do***.com'],
+    ['carácter visible tras la máscara', 'j***z@d***.com'],
+    ['carácter visible tras la máscara del dominio', 'j***@d***o.com'],
+    ['sin carácter visible', '***@***.com'],
+    ['menos de tres asteriscos', 'j**@d**.com'],
+    ['más de tres asteriscos', 'j****@d****.com'],
+    ['otro carácter de máscara', 'j•••@d•••.com'],
+    ['sin sufijo', 'j***@d***'],
+    ['sufijo vacío', 'j***@d***.'],
+    ['sufijo con una etiqueta vacía', 'j***@d***..com'],
+    ['sufijo enmascarado', 'j***@d***.c**'],
+    ['espacio al final', 'j***@d***.com '],
     ['dirección completa junto a la máscara', 'j***@d***.com juan.perez@empresa.com'],
     ['con nombre', 'Juan Pérez <j***@d***.com>'],
     ['varias líneas', 'j***@d***.com\njuan.perez@empresa.com'],
@@ -167,6 +177,11 @@ describe('recipient: solo pasa lo que viene enmascarado', () => {
     // En la lista solo se pierde ese destinatario, no la página.
     const { items } = await setup(mockJsonResponse(buildPage([MESSAGE, unmasked]))).rest.listMessages();
     expect(items).toEqual([MESSAGE, { ...MESSAGE, recipient: null }]);
+  });
+
+  it('null del servidor (no pudo enmascarar) es válido', async () => {
+    const message = { ...MESSAGE, recipient: null };
+    await expect(setup(mockJsonResponse(message)).rest.getMessage('m')).resolves.toEqual(message);
   });
 
   it('el error de forma no arrastra la dirección recibida', async () => {

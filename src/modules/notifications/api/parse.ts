@@ -60,7 +60,7 @@ export function parseNotificationMessage(value: unknown): NotificationMessage | 
     !isText(eventType) ||
     !isText(templateCode) ||
     !isCount(templateVersion, 1) ||
-    typeof recipient !== 'string' ||
+    (recipient !== null && typeof recipient !== 'string') ||
     !isText(status) ||
     typeof retryable !== 'boolean' ||
     !isCount(attempts, 0) ||
@@ -76,7 +76,7 @@ export function parseNotificationMessage(value: unknown): NotificationMessage | 
     eventType,
     templateCode,
     templateVersion,
-    recipient: isMaskedRecipient(recipient) ? recipient : null,
+    recipient: recipient !== null && isMaskedRecipient(recipient) ? recipient : null,
     status,
     retryable: retryable && status === 'failed',
     attempts,

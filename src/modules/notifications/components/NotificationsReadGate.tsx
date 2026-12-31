@@ -1,6 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import { PermissionsErrorState } from '@/modules/rbac/components/PermissionsErrorState';
-import { usePermissionsGate } from '@/modules/rbac/hooks/usePermissionsGate';
+import { PermissionsErrorState, usePermissionsGate } from '@/modules/rbac';
 import { usePermission, useSession } from '@/shared/auth';
 import { AccessDeniedState, LoadingState } from '@/shared/ui/states';
 import { NOTIFICATIONS_PERMISSIONS } from '../api/types';

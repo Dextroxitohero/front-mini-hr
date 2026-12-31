@@ -3,6 +3,8 @@ export { RbacApiProvider, type RbacApiProviderProps } from './context/RbacApiPro
 export { useRbacApi } from './context/rbac-api-context';
 export { useMembershipOptions, type MembershipOption } from './context/membership-options-context';
 export { useEffectivePermissions } from './hooks/useEffectivePermissions';
+export { usePermissionsGate, type PermissionsGate } from './hooks/usePermissionsGate';
+export { PermissionsErrorState, type PermissionsErrorStateProps } from './components/PermissionsErrorState';
 export { useRbacPermissionKeys } from './hooks/useRbacPermissionKeys';
 export { AUDIT_PAGE_SIZE, useAuditEvents } from './hooks/useAuditEvents';
 export { ROLES_PAGE_SIZE, useRolesList, type RolesListFilters } from './hooks/useRolesList';

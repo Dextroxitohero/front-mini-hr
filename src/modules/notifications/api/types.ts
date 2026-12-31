@@ -35,8 +35,8 @@ export interface NotificationMessage {
   templateCode: string;
   templateVersion: number;
   /**
-   * Dirección enmascarada por el servidor, tal cual. `null` si la recibida no estaba enmascarada: el cliente la descarta
-   * (ver `masked-recipient.ts`) y la UI debe indicar que no está disponible.
+   * Dirección enmascarada por el servidor, tal cual. `null` si el servidor no pudo enmascararla, o si la recibida no tiene el
+   * formato de §12.1 y el cliente la descartó (`masked-recipient.ts`). La UI debe indicar que no está disponible.
    */
   recipient: string | null;
   status: NotificationStatusValue;

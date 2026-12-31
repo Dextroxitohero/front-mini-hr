@@ -14,17 +14,17 @@ La autorización de la UI es **solo UX**: el backend valida cada petición.
 `NotificationsReadGate` cierra el acceso con los permisos pendientes, con error, sin el permiso o con otro tenant. «Mis preferencias»
 tiene entrada propia en el menú porque quien no tiene `notifications:read` no ve «Notificaciones» y no llegaría a ellas.
 
-**Pendiente en rbac:** el mock de permisos efectivos (`rbac/mocks/fixtures.ts`) aún no concede `notifications:read` ni
-`notifications:retry`, así que en development y staging «Notificaciones» no aparece y la página responde «Acceso restringido».
+En el mock de permisos efectivos (`rbac/mocks/fixtures.ts`) solo el administrador de tenant tiene `notifications:read` y
+`notifications:retry`.
 
 ## Cliente (`api/`)
 
 - `NotificationsApi`: los 5 endpoints `/api/v1` de §12.2. Se obtiene con `useNotificationsApi()`.
 - Las respuestas se validan (`parse.ts`) y solo se copian los campos del contrato. Forma inválida → `ApiError` `INVALID_RESPONSE`.
 - `status`, `eventType` y `channel` admiten valores nuevos; `NotificationStatus` muestra «Desconocido».
-- **`recipient`**: el cliente no enmascara. Solo acepta la forma de §12.1 (`isMaskedRecipient`: tres o más `*` en el nombre y en el
-  dominio, con dos caracteres visibles como mucho a cada lado). Cualquier otro valor pasa a `null` antes de la caché, y la UI debe
-  mostrarlo como no disponible. No se rechaza la respuesta entera para que un registro no deje sin historial al tenant.
+- **`recipient`**: el cliente no enmascara. Solo acepta el formato de §12.1, `<1 carácter>***@<1 carácter>***.<sufijo>`
+  (`isMaskedRecipient`). Cualquier otro texto pasa a `null` antes de la caché, igual que el `null` que envía el servidor si no puede
+  enmascarar; la UI debe mostrarlo como no disponible. No se rechaza la respuesta entera para que un registro no deje sin historial al tenant.
 - `retryable` se ignora si el estado no es `failed`. Una preferencia crítica con `allowed: false` invalida la respuesta.
 
 ## Mocks
