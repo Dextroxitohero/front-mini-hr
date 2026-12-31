@@ -83,7 +83,10 @@ function refocusWindow() {
 function lastingClient() {
   const client = createTestQueryClient();
   const defaults = client.getDefaultOptions();
-  client.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, gcTime: 60_000 } });
+  client.setDefaultOptions({
+    queries: { ...defaults.queries, gcTime: 60_000 },
+    mutations: { ...defaults.mutations, gcTime: 60_000 },
+  });
   return client;
 }
 
@@ -379,9 +382,33 @@ describe('reintentar', () => {
     await waitFor(() => expect(status()).toHaveTextContent('En cola'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('el fallo sale una sola vez: en la vista y en ningún toast', async () => {
+    const toast = jest.spyOn(notify, 'error');
+    const globalToast = jest.fn();
+    const { api, retry } = mockApi([FAILED]);
+    const { user } = renderRoute(api, DETAIL, { queryClient: createTestQueryClient({ notifyError: globalToast }) });
+    retry.mockRejectedValueOnce(createMockError({ status: 500, code: 'INTERNAL_ERROR' }));
+    await confirmRetry(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos reintentar el mensaje');
+    expect(globalToast).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
 });
 
 describe('limpieza de la caché', () => {
+  it('al salir del detalle, la respuesta del reintento no se queda en la caché de mutaciones', async () => {
+    const queryClient = lastingClient();
+    const { user } = renderRoute(mockApi([FAILED]).api, DETAIL, { queryClient });
+    await confirmRetry(user);
+    await waitFor(() => expect(status()).toHaveTextContent('En cola'));
+    await waitFor(() => expect(heading()).toHaveFocus());
+    await user.click(screen.getByRole('link', { name: 'Volver al historial' }));
+    await rows();
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
+    queryClient.clear();
+  });
+
   it('al perder notifications:read elimina listas y detalles, y un reintento en curso no los devuelve', async () => {
     const { api, retry } = mockApi([FAILED]);
     const pending = deferred<NotificationMessage>();
