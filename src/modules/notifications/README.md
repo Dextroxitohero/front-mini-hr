@@ -10,7 +10,7 @@ La autorización de la UI es **solo UX**: el backend valida cada petición.
 | `/app/notificaciones` | `notifications:read` (salvo el enlace a «Mis preferencias») | `NotificationsPage` |
 | `/app/notificaciones/historial` | `notifications:read` | `NotificationsHistoryPage` |
 | `/app/notificaciones/historial/:messageId` | `notifications:read` | `NotificationMessagePage` |
-| `/app/notificaciones/preferencias`, `/me/notificaciones` | sesión del ámbito | `NotificationPreferencesPage`, marcador hasta FE-07-002 |
+| `/app/notificaciones/preferencias`, `/me/notificaciones` | sesión del ámbito | `NotificationPreferencesPage` |
 
 `NotificationsReadGate` cierra el acceso con los permisos pendientes, con error, sin el permiso o con otro tenant. «Mis preferencias»
 tiene entrada propia en el menú porque quien no tiene `notifications:read` no ve «Notificaciones» y no llegaría a ellas.
@@ -52,6 +52,15 @@ estados y `retryable`.
 Solo en el detalle, donde se ve el mensaje completo antes de confirmar. La acción existe solo con `failed`, `retryable` y
 `notifications:retry`. `hooks/useRetryNotificationMessage.ts` describe el efecto de cada respuesta en la caché. Un `403` niega el
 reintento, no la lectura: el mensaje sigue visible, la acción desaparece y se vuelven a pedir los permisos efectivos.
+
+## Mis preferencias (FE-07-002)
+
+- **Críticos**: los marca el servidor con `critical`. Se ven activados y deshabilitados, con el motivo en texto asociado, y
+  `changedPreferences` los excluye del `PUT`.
+- **Guardar** envía solo las combinaciones que difieren de lo guardado. La respuesta sustituye a la caché, así que debe traer todas
+  las combinaciones, como el `GET`. Tras un error los cambios se conservan y, salvo `401` o `403`, se vuelve a pedir la lista.
+- **Identidad**: la key de caché termina en la identidad de sesión; al cambiar se eliminan las preferencias, los cambios sin guardar y
+  el error de la anterior. Un `401` al leer también las borra de la caché.
 
 ## Cliente (`api/`)
 
