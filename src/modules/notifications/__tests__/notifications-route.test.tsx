@@ -9,7 +9,7 @@ import { renderInRouter } from '@/test/render';
 
 const { tenantAdmin: TENANT_ADMIN, employee: EMPLOYEE, superadmin: SUPERADMIN } = MOCK_SESSIONS;
 const READ = 'notifications:read';
-const GUARDED = ['/app/notificaciones', '/app/notificaciones/historial'] as const;
+const GUARDED = ['/app/notificaciones', '/app/notificaciones/historial', '/app/notificaciones/historial/mock-notification-sent'] as const;
 const DENIED = 'No tienes permiso para ver las notificaciones.';
 
 const context = (session: Session, permissions: string[]): AuthorizationContext => ({
@@ -30,7 +30,8 @@ const main = () => within(screen.getByRole('main'));
 function expectClosed(path: string) {
   expect(main().queryByRole('link', { name: 'Historial' })).not.toBeInTheDocument();
   expect(main().queryByText('Estados de un mensaje')).not.toBeInTheDocument();
-  expect(main().queryByText('Próximamente')).not.toBeInTheDocument();
+  expect(main().queryByText('Destinatario')).not.toBeInTheDocument();
+  expect(main().queryByRole('group', { name: /^(Filtros|Mensajes)$/ })).not.toBeInTheDocument();
   if (path === GUARDED[0]) {
     expect(main().getByRole('link', { name: 'Mis preferencias' })).toBeInTheDocument();
   }
@@ -49,7 +50,7 @@ describe('con notifications:read', () => {
 
     await user.click(main().getByRole('link', { name: 'Historial' }));
     expect(location.current?.pathname).toBe('/app/notificaciones/historial');
-    expect(await main().findByText('Próximamente')).toBeInTheDocument();
+    expect(await main().findByRole('table', { name: 'Historial de mensajes' })).toBeInTheDocument();
 
     await user.click(main().getByRole('link', { name: 'Volver a notificaciones' }));
     await user.click(main().getByRole('link', { name: 'Mis preferencias' }));
@@ -97,7 +98,7 @@ describe.each(GUARDED)('%s falla cerrada', (path) => {
 
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(await main().findByText(/^(Estados de un mensaje|Próximamente)$/)).toBeInTheDocument();
+    expect(await main().findByText(/^(Estados de un mensaje|Estado)$/, { selector: 'h2, label, dt' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 

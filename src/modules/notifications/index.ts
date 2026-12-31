@@ -2,6 +2,7 @@ export * from './api';
 export { NotificationStatus, type NotificationStatusProps } from './components/NotificationStatus';
 export { NotificationsApiProvider, type NotificationsApiProviderProps } from './context/NotificationsApiProvider';
 export { useNotificationsApi } from './context/notifications-api-context';
+export { NotificationMessagePage } from './pages/NotificationMessagePage';
 export { NotificationPreferencesPage } from './pages/NotificationPreferencesPage';
 export { NotificationsHistoryPage } from './pages/NotificationsHistoryPage';
 export { NotificationsLayout } from './pages/NotificationsLayout';

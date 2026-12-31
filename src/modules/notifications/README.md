@@ -8,7 +8,8 @@ La autorización de la UI es **solo UX**: el backend valida cada petición.
 | Ruta | Requisito | Página |
 |---|---|---|
 | `/app/notificaciones` | `notifications:read` (salvo el enlace a «Mis preferencias») | `NotificationsPage` |
-| `/app/notificaciones/historial` | `notifications:read` | `NotificationsHistoryPage`, marcador hasta FE-07-003 |
+| `/app/notificaciones/historial` | `notifications:read` | `NotificationsHistoryPage` |
+| `/app/notificaciones/historial/:messageId` | `notifications:read` | `NotificationMessagePage` |
 | `/app/notificaciones/preferencias`, `/me/notificaciones` | sesión del ámbito | `NotificationPreferencesPage`, marcador hasta FE-07-002 |
 
 `NotificationsReadGate` cierra el acceso con los permisos pendientes, con error, sin el permiso o con otro tenant. «Mis preferencias»
@@ -16,6 +17,18 @@ tiene entrada propia en el menú porque quien no tiene `notifications:read` no v
 
 En el mock de permisos efectivos (`rbac/mocks/fixtures.ts`) solo el administrador de tenant tiene `notifications:read` y
 `notifications:retry`.
+
+## Historial (FE-07-003)
+
+- **Filtros** en la URL con los nombres de §12.2 (`status`, `channel`, `eventType`). Un valor desconocido se ignora y no llega al
+  servidor. El detalle conserva la query string para volver a la misma lista.
+- **Lista** por cursor con «Cargar más», con el patrón de `rbac/pages/AuditEventsTable` (foco, anuncio, reintento).
+- **Pérdida de acceso**: un `403` o un `401`, en la lista o en el detalle, borra de la caché todos los mensajes (otros filtros y
+  detalles incluidos) y el anuncio (`hooks/message-cache.ts`). Solo una respuesta correcta los devuelve.
+- **Detalle**: lista cerrada de campos de §12.1. Un `404` es «No encontrado», sin distinguir la causa, y borra ese mensaje de la caché.
+- **Fechas** en la zona de `useSessionTimeZone` (D-10), que la vista indica.
+- `useSessionTimeZone`, `useSessionIdentity` y `NativeSelect` se importan de rutas internas de `rbac`: no están en su `index.ts` y esta
+  tarea no podía cambiarlo.
 
 ## Cliente (`api/`)
 

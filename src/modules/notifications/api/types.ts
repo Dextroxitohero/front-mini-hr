@@ -25,8 +25,9 @@ export type NotificationStatusValue = KnownNotificationStatus | (string & {});
 export const NOTIFICATION_EVENT_TYPES = ['otp', 'password-recovery', 'invitation', 'welcome'] as const;
 export type NotificationEventType = (typeof NOTIFICATION_EVENT_TYPES)[number] | (string & {});
 
-/** Código de `canales_comunicacion`. */
-export type NotificationChannel = 'email' | (string & {});
+/** Canales conocidos (códigos de `canales_comunicacion`), abierto a valores nuevos. */
+export const NOTIFICATION_CHANNELS = ['email'] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number] | (string & {});
 
 export interface NotificationMessage {
   id: OpaqueId;

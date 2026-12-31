@@ -16,6 +16,8 @@ export function actionLabel(action: string): string {
       return 'Editar';
     case 'delete':
       return 'Eliminar';
+    case 'retry':
+      return 'Reintentar';
     default:
       return action;
   }

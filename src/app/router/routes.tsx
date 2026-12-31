@@ -6,6 +6,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ProtectedArea } from './ProtectedArea';
 import {
+  NotificationMessagePage,
   NotificationPreferencesPage,
   NotificationsHistoryPage,
   NotificationsLayout,
@@ -55,6 +56,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <NotificationsPage /> },
           { path: 'historial', element: <NotificationsHistoryPage /> },
+          { path: 'historial/:messageId', element: <NotificationMessagePage /> },
           { path: 'preferencias', element: <NotificationPreferencesPage /> },
         ],
       },

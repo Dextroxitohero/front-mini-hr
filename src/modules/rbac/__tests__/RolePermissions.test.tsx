@@ -117,7 +117,7 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
         'Crear',
         'Editar',
         'Eliminar',
-        'retry',
+        'Reintentar',
       ]);
       expect(within(table).getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
         'roles',
