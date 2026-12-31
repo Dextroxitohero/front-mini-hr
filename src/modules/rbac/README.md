@@ -159,7 +159,7 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
 
 | Rol de sesión | Contexto | Permisos |
 |---|---|---|
-| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create`, `role-assignments:read`/`create`/`delete`, `audit:read` |
+| `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create`, `role-assignments:read`/`create`/`delete`, `audit:read`, `notifications:read`/`retry` |
 | `superadmin` | `platform` | `platform-roles:read`, `platform-permissions:read` (solo roles/catálogo de plataforma) |
 | `employee` | `self` | ninguno |
 

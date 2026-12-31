@@ -53,7 +53,7 @@ export const MOCK_NOTIFICATION_MESSAGES: readonly MockMessageRecord[] = [
       eventType: 'welcome',
       templateCode: 'welcome',
       templateVersion: 1,
-      recipient: 'c***@e***.com.mx',
+      recipient: 'c***@e***.mx',
       status: 'delivered',
       retryable: false,
       attempts: 1,

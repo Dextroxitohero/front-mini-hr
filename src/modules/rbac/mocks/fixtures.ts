@@ -38,6 +38,8 @@ export const MOCK_PERMISSIONS: readonly Permission[] = [
   { key: 'role-assignments:create', resource: 'role-assignments', action: 'create', scope: 'tenant', description: 'Asignar roles a membresías' },
   { key: 'role-assignments:delete', resource: 'role-assignments', action: 'delete', scope: 'tenant', description: 'Revocar roles de membresías' },
   { key: 'audit:read', resource: 'audit', action: 'read', scope: 'tenant', description: 'Ver los eventos de auditoría del tenant' },
+  { key: 'notifications:read', resource: 'notifications', action: 'read', scope: 'tenant', description: 'Ver historial y estado de notificaciones' },
+  { key: 'notifications:retry', resource: 'notifications', action: 'retry', scope: 'tenant', description: 'Reintentar notificaciones fallidas' },
   { key: 'employees:read', resource: 'employees', action: 'read', scope: 'company', description: 'Ver empleados de la empresa' },
   { key: 'profile:read', resource: 'profile', action: 'read', scope: 'self', description: 'Ver mi perfil' },
 ];

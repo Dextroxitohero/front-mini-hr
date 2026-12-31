@@ -143,7 +143,7 @@ describe('validación de la forma', () => {
 });
 
 describe('recipient: solo pasa lo que viene enmascarado', () => {
-  it.each(['j***@d***.com', 'a***@e***.com.mx', '7***@3***.xn--p1ai', 'ñ***@m***.empresa.com'])('%s se muestra tal cual', async (recipient) => {
+  it.each(['j***@m***.com', 'a***@e***.mx', '7***@3***.io', 'ñ***@m***.méxico', `j***@d***.${'a'.repeat(63)}`])('%s se muestra tal cual', async (recipient) => {
     expect(isMaskedRecipient(recipient)).toBe(true);
     await expect(setup(mockJsonResponse({ ...MESSAGE, recipient })).rest.getMessage('m')).resolves.toMatchObject({ recipient });
   });
@@ -160,10 +160,15 @@ describe('recipient: solo pasa lo que viene enmascarado', () => {
     ['menos de tres asteriscos', 'j**@d**.com'],
     ['más de tres asteriscos', 'j****@d****.com'],
     ['otro carácter de máscara', 'j•••@d•••.com'],
-    ['sin sufijo', 'j***@d***'],
-    ['sufijo vacío', 'j***@d***.'],
-    ['sufijo con una etiqueta vacía', 'j***@d***..com'],
-    ['sufijo enmascarado', 'j***@d***.c**'],
+    ['dominio visible tras un subdominio', 'j***@m***.empresa.com'],
+    ['dos etiquetas', 'a***@e***.com.mx'],
+    ['sin última etiqueta', 'j***@d***'],
+    ['última etiqueta vacía', 'j***@d***.'],
+    ['una etiqueta vacía en medio', 'j***@d***..com'],
+    ['última etiqueta enmascarada', 'j***@d***.c**'],
+    ['última etiqueta de una letra', 'j***@d***.c'],
+    ['última etiqueta de 64 letras', `j***@d***.${'a'.repeat(64)}`],
+    ['última etiqueta con cifras y guiones', 'j***@d***.xn--p1ai'],
     ['espacio al final', 'j***@d***.com '],
     ['dirección completa junto a la máscara', 'j***@d***.com juan.perez@empresa.com'],
     ['con nombre', 'Juan Pérez <j***@d***.com>'],

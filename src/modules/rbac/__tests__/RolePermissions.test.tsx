@@ -27,8 +27,7 @@ import {
 const ADMIN_ROLE = MOCK_TENANT_ROLES[0]!;
 const SUPERVISOR_ROLE = MOCK_TENANT_ROLES[2]!;
 const PAYROLL_ROLE = MOCK_TENANT_ROLES[3]!;
-/** Los que la matriz puede mostrar: el catálogo mock (`MOCK_PERMISSIONS`) aún no incluye los de notificaciones (§12.4). */
-const ACTOR_PERMISSIONS = MOCK_EFFECTIVE_PERMISSIONS.tenant_admin.filter((key) => !key.startsWith('notifications:'));
+const ACTOR_PERMISSIONS = MOCK_EFFECTIVE_PERMISSIONS.tenant_admin;
 const NOT_HELD = 'No posees este permiso: no puedes otorgarlo ni quitarlo.';
 
 function mockApi(options: Partial<MockRbacApiOptions> = {}) {
@@ -118,21 +117,23 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
         'Crear',
         'Editar',
         'Eliminar',
+        'retry',
       ]);
       expect(within(table).getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
         'roles',
         'permissions',
         'role-assignments',
         'audit',
+        'notifications',
         'employees',
         'profile',
       ]);
-      expect(within(table).getAllByRole('checkbox')).toHaveLength(11);
+      expect(within(table).getAllByRole('checkbox')).toHaveLength(13);
       expect(within(table).getByRole('checkbox', { name: 'Ver roles del tenant (roles:read)' })).toBeChecked();
       expect(box(table, 'employees:read')).toBeChecked();
       expect(box(table, 'roles:create')).not.toBeChecked();
       const permissionsRow = within(table).getByRole('rowheader', { name: 'permissions' }).closest('tr')!;
-      expect(within(permissionsRow).getAllByText('No aplica')).toHaveLength(3);
+      expect(within(permissionsRow).getAllByText('No aplica')).toHaveLength(4);
     });
   });
 
