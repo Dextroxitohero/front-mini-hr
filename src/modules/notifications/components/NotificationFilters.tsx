@@ -1,16 +1,18 @@
 import { useId, useRef } from 'react';
-import { NativeSelect } from '@/modules/rbac/components/NativeSelect';
+import { NativeSelect } from '@/modules/rbac';
 import { Button } from '@/shared/ui/components/button';
 import { Label } from '@/shared/ui/components/label';
-import { NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_TYPES, type KnownNotificationStatus } from '../api/types';
-import type { NotificationMessageFilters } from '../hooks/useNotificationMessages';
+import { NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_TYPES } from '../api/types';
+import type { HistoryStatus, NotificationMessageFilters } from '../hooks/message-filters';
 import { channelLabel, eventTypeLabel } from './labels';
 
-const STATUS_OPTIONS: readonly { value: KnownNotificationStatus; label: string }[] = [
+const STATUS_OPTIONS: readonly { value: HistoryStatus; label: string }[] = [
   { value: 'queued', label: 'En cola' },
   { value: 'sent', label: 'Enviado' },
   { value: 'delivered', label: 'Entregado' },
+  { value: 'sent-delivered', label: 'Enviado o entregado' },
   { value: 'failed', label: 'Fallido' },
+  { value: 'failed-retryable', label: 'Fallido · reintentable' },
 ];
 
 const FIELDS = [

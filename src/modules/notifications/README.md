@@ -21,14 +21,37 @@ En el mock de permisos efectivos (`rbac/mocks/fixtures.ts`) solo el administrado
 ## Historial (FE-07-003)
 
 - **Filtros** en la URL con los nombres de §12.2 (`status`, `channel`, `eventType`). Un valor desconocido se ignora y no llega al
-  servidor. El detalle conserva la query string para volver a la misma lista.
+  servidor. Canal y tipo están cerrados al catálogo de §12.1, a propósito: un valor nuevo exige cambio de contrato y actualizar
+  las constantes de `api/types.ts`; mientras tanto sus mensajes se ven en la lista, pero no se pueden filtrar. El detalle conserva la query string para volver a la misma lista.
 - **Lista** por cursor con «Cargar más», con el patrón de `rbac/pages/AuditEventsTable` (foco, anuncio, reintento).
 - **Pérdida de acceso**: un `403` o un `401`, en la lista o en el detalle, borra de la caché todos los mensajes (otros filtros y
   detalles incluidos) y el anuncio (`hooks/message-cache.ts`). Solo una respuesta correcta los devuelve.
+- **Pérdida de `notifications:read`** o cambio de identidad: `NotificationsReadGate` elimina de la caché los mensajes que ya no se
+  pueden leer. Si ocurre con otra sección abierta, se eliminan al volver a esta o al caducar (5 min sin uso).
 - **Detalle**: lista cerrada de campos de §12.1. Un `404` es «No encontrado», sin distinguir la causa, y borra ese mensaje de la caché.
 - **Fechas** en la zona de `useSessionTimeZone` (D-10), que la vista indica.
-- `useSessionTimeZone`, `useSessionIdentity` y `NativeSelect` se importan de rutas internas de `rbac`: no están en su `index.ts` y esta
-  tarea no podía cambiarlo.
+
+### Filtros rápidos (FE-07-004)
+
+Escriben `status` en la URL, así que se combinan con canal y tipo, y «Estado» muestra el mismo valor. §12.2 solo admite un `status`
+por llamada y no filtra por `retryable`; lo que falta se filtra en cliente (`hooks/message-filters.ts`):
+
+| Filtro | URL | Petición | En cliente |
+|---|---|---|---|
+| Pendientes | `status=queued` | `status=queued` | — |
+| Enviados | `status=sent-delivered` | sin `status` | `sent` o `delivered` |
+| Fallidos | `status=failed` | `status=failed` | — |
+| Reintentables | `status=failed-retryable` | `status=failed` | `retryable: true` |
+
+`sent-delivered` y `failed-retryable` son valores de la UI y nunca se envían. **Límite:** en esos dos, una página del servidor puede
+aportar pocas filas o ninguna aunque haya más mensajes; la vista lo dice y ofrece «Cargar más». Se quita si §12.2 admite varios
+estados y `retryable`.
+
+### Reintentar (FE-07-004)
+
+Solo en el detalle, donde se ve el mensaje completo antes de confirmar. La acción existe solo con `failed`, `retryable` y
+`notifications:retry`. `hooks/useRetryNotificationMessage.ts` describe el efecto de cada respuesta en la caché. Un `403` niega el
+reintento, no la lectura: el mensaje sigue visible, la acción desaparece y se vuelven a pedir los permisos efectivos.
 
 ## Cliente (`api/`)
 

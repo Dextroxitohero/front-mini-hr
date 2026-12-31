@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { Button } from '@/shared/ui/components/button';
 import { NotificationFilters } from '../components/NotificationFilters';
+import { QuickFilters } from '../components/QuickFilters';
 import { NotificationsReadGate } from '../components/NotificationsReadGate';
 import { historySearch, readHistoryFilters, type HistoryFilterName } from './history-filters';
 import { NotificationMessagesTable } from './NotificationMessagesTable';
@@ -39,6 +40,7 @@ export function NotificationsHistoryPage() {
         </Button>
       </header>
       <NotificationsReadGate focusTarget={headingRef}>
+        <QuickFilters status={filters.status} onChange={(status) => setFilter('status', status)} />
         <NotificationFilters filters={filters} onChange={setFilter} onClear={() => setSearchParams({})} />
         <NotificationMessagesTable key={historySearch(filters)} filters={filters} />
       </NotificationsReadGate>

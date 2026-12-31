@@ -6,6 +6,9 @@ export { useEffectivePermissions } from './hooks/useEffectivePermissions';
 export { usePermissionsGate, type PermissionsGate } from './hooks/usePermissionsGate';
 export { PermissionsErrorState, type PermissionsErrorStateProps } from './components/PermissionsErrorState';
 export { useRbacPermissionKeys } from './hooks/useRbacPermissionKeys';
+export { useSessionIdentity } from './hooks/useSessionIdentity';
+export { useSessionTimeZone } from './hooks/useSessionTimeZone';
+export { NativeSelect, type NativeSelectProps } from './components/NativeSelect';
 export { AUDIT_PAGE_SIZE, useAuditEvents } from './hooks/useAuditEvents';
 export { ROLES_PAGE_SIZE, useRolesList, type RolesListFilters } from './hooks/useRolesList';
 export {

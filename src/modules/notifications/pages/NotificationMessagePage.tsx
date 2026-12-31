@@ -1,8 +1,8 @@
-import { useRef, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { useSessionTimeZone } from '@/modules/rbac/hooks/useSessionTimeZone';
-import type { IsoInstant } from '@/shared/api';
+import { useSessionTimeZone } from '@/modules/rbac';
+import type { ApiError, IsoInstant } from '@/shared/api';
 import { LocalDateTime } from '@/shared/datetime';
 import { Button } from '@/shared/ui/components/button';
 import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states';
@@ -10,6 +10,7 @@ import type { NotificationMessage } from '../api/types';
 import { RECIPIENT_UNAVAILABLE, channelLabel, eventTypeLabel } from '../components/labels';
 import { NotificationsReadGate } from '../components/NotificationsReadGate';
 import { NotificationStatus } from '../components/NotificationStatus';
+import { RetryMessage, type RetryMessageProps } from '../components/RetryMessage';
 import { useNotificationMessage } from '../hooks/useNotificationMessage';
 import { historySearch, readHistoryFilters } from './history-filters';
 import { NOTIFICATIONS_HISTORY_PATH } from './paths';
@@ -45,7 +46,14 @@ function MessageFields({ message }: { message: NotificationMessage }) {
   );
 }
 
-function MessageDetail({ messageId, focusTarget }: { messageId: string; focusTarget: RefObject<HTMLElement | null> }) {
+interface MessageDetailProps {
+  messageId: string;
+  focusTarget: RefObject<HTMLElement | null>;
+  retryError: RetryMessageProps['error'];
+  onRetryError: RetryMessageProps['onError'];
+}
+
+function MessageDetail({ messageId, focusTarget, retryError, onRetryError }: MessageDetailProps) {
   const { message, error, isPending, isFetching, isForbidden, isNotFound, refetch } = useNotificationMessage(messageId);
 
   if (isPending) {
@@ -73,16 +81,23 @@ function MessageDetail({ messageId, focusTarget }: { messageId: string; focusTar
         />
       ) : null}
       {error && isFetching ? <LoadingState label="Actualizando el mensaje…" /> : null}
-      {message ? <MessageFields message={message} /> : null}
+      {message ? (
+        <>
+          <RetryMessage message={message} error={retryError} onError={onRetryError} focusTarget={focusTarget} />
+          <MessageFields message={message} />
+        </>
+      ) : null}
     </>
   );
 }
 
-/** Detalle de un mensaje (FE-07-003): solo los metadatos de §12.1, nunca el cuerpo. */
+/** Detalle de un mensaje (FE-07-003), con «Reintentar» (FE-07-004): solo los metadatos de §12.1, nunca el cuerpo. */
 export function NotificationMessagePage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const messageId = useParams<'messageId'>().messageId!;
   const [searchParams] = useSearchParams();
+  // Con su id: el error de un mensaje no se muestra en otro.
+  const [retryFailure, setRetryFailure] = useState<{ messageId: string; error: ApiError | null } | null>(null);
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -97,7 +112,13 @@ export function NotificationMessagePage() {
         </Button>
       </header>
       <NotificationsReadGate focusTarget={headingRef}>
-        <MessageDetail messageId={messageId} focusTarget={headingRef} />
+        <MessageDetail
+          key={messageId}
+          messageId={messageId}
+          focusTarget={headingRef}
+          retryError={retryFailure?.messageId === messageId ? retryFailure.error : null}
+          onRetryError={(error) => setRetryFailure({ messageId, error })}
+        />
       </NotificationsReadGate>
     </div>
   );

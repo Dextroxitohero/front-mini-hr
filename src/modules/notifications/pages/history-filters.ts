@@ -1,5 +1,5 @@
-import { NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_TYPES, NOTIFICATION_STATUSES } from '../api/types';
-import type { NotificationMessageFilters } from '../hooks/useNotificationMessages';
+import { NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_TYPES } from '../api/types';
+import { HISTORY_STATUSES, type NotificationMessageFilters } from '../hooks/message-filters';
 
 export type HistoryFilterName = keyof NotificationMessageFilters;
 
@@ -9,10 +9,13 @@ function knownValue<T extends string>(params: URLSearchParams, name: HistoryFilt
   return value === undefined ? {} : { [name]: value };
 }
 
-/** Filtros del historial en la query string, con los nombres de §12.2. Un valor que no se conoce se ignora: no llega al servidor. */
+/**
+ * Filtros del historial en la query string, con los nombres de §12.2. `status` admite además los grupos de la UI, que nunca se
+ * envían tal cual. Un valor que no se conoce se ignora.
+ */
 export function readHistoryFilters(params: URLSearchParams): NotificationMessageFilters {
   return {
-    ...knownValue(params, 'status', NOTIFICATION_STATUSES),
+    ...knownValue(params, 'status', HISTORY_STATUSES),
     ...knownValue(params, 'channel', NOTIFICATION_CHANNELS),
     ...knownValue(params, 'eventType', NOTIFICATION_EVENT_TYPES),
   };

@@ -1,11 +1,17 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import type { ApiError } from '@/shared/api';
 import { isUnauthenticatedError, toApiError } from '@/shared/api/query';
-import { notificationMessageKeys } from '../api/query-keys';
+import { isMessageKeyOf, notificationMessageKeys } from '../api/query-keys';
 
 /** `403` por estado o por código: un `403` con otro `code` deniega igual. */
 export function isForbiddenError(error: ApiError): boolean {
   return error.status === 403 || error.code === 'FORBIDDEN';
+}
+
+/** `404`: no existe o no es visible para la sesión (§11.5). */
+export function isNotFoundError(error: ApiError): boolean {
+  return error.status === 404 || error.code === 'NOT_FOUND';
 }
 
 /** El servidor ya no autoriza a esta sesión a leer mensajes: lo cargado antes deja de poder mostrarse. */
@@ -34,6 +40,32 @@ export function blankQuery(queryClient: QueryClient, queryKey: QueryKey, blank: 
 export function dropMessages(queryClient: QueryClient, queryKey: QueryKey, blank: unknown): void {
   blankQuery(queryClient, queryKey, blank);
   queryClient.removeQueries({ queryKey: notificationMessageKeys.all, type: 'inactive' });
+}
+
+/**
+ * Deja una consulta sin datos y con `error`, como si lo hubiera descubierto ella: la vista muestra el mismo estado que tras una
+ * lectura fallida. Antes hay que cancelar lo que tenga en vuelo.
+ */
+export function failQuery(queryClient: QueryClient, queryKey: QueryKey, error: ApiError): void {
+  blankQuery(queryClient, queryKey, null);
+  queryClient
+    .getQueryCache()
+    .find({ queryKey, exact: true })
+    ?.setState({ error, errorUpdatedAt: Date.now(), status: 'error', fetchStatus: 'idle' });
+}
+
+/**
+ * Elimina de la caché los mensajes que la sesión actual ya no puede leer: todos si `isDenied` (perdió `notifications:read`), y
+ * siempre los de otra identidad. Va en el componente que desmonta las vistas, para que ya no quede ninguna suscrita.
+ */
+export function usePurgeUnreadableMessages(isDenied: boolean, identity: string): void {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    queryClient.removeQueries({
+      queryKey: notificationMessageKeys.all,
+      predicate: ({ queryKey }) => isDenied || !isMessageKeyOf(queryKey, identity),
+    });
+  }, [queryClient, isDenied, identity]);
 }
 
 /** La política de reintentos del cliente, salvo para una pérdida de acceso, sea cual sea su status. */

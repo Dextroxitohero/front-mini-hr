@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { useSessionTimeZone } from '@/modules/rbac/hooks/useSessionTimeZone';
+import { useSessionTimeZone } from '@/modules/rbac';
 import { toApiError } from '@/shared/api/query';
 import { LocalDateTime, formatInstant, type IanaTimeZone } from '@/shared/datetime';
 import { Button } from '@/shared/ui/components/button';
@@ -9,7 +9,8 @@ import { AccessDeniedState, ErrorState, LoadingState } from '@/shared/ui/states'
 import type { NotificationMessage } from '../api/types';
 import { RECIPIENT_UNAVAILABLE, channelLabel, eventTypeLabel } from '../components/labels';
 import { NotificationStatus } from '../components/NotificationStatus';
-import { messagesOf, useNotificationMessages, type NotificationMessageFilters } from '../hooks/useNotificationMessages';
+import type { NotificationMessageFilters } from '../hooks/message-filters';
+import { messagesOf, useNotificationMessages } from '../hooks/useNotificationMessages';
 import { historySearch } from './history-filters';
 import { notificationMessagePath } from './paths';
 
@@ -150,7 +151,7 @@ export function NotificationMessagesTable({ filters }: NotificationMessagesTable
       // El error se anuncia solo (`role="alert"`); el botón ya no está.
       setOutcome({ focusRow: null });
     } else if (result.data && result.data.pages.length > loadedPages) {
-      const total = messagesOf(result.data).length;
+      const total = messagesOf(result.data, filters).length;
       const added = total - messages.length;
       setOutcome({ focusRow: added > 0 ? messages.length : null });
       setAnnouncement(loadedMessage(added, total));

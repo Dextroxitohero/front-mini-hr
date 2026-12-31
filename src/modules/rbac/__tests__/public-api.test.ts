@@ -88,6 +88,9 @@ describe('API pública de @/modules/rbac', () => {
       rbac.useRoleAssignments,
       rbac.useAssignRole,
       rbac.useRevokeRole,
+      rbac.useSessionIdentity,
+      rbac.useSessionTimeZone,
+      rbac.NativeSelect,
     ]) {
       expect(typeof fn).toBe('function');
     }

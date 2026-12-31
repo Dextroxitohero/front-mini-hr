@@ -1,15 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSessionIdentity } from '@/modules/rbac/hooks/useSessionIdentity';
-import type { ApiError } from '@/shared/api';
+import { useSessionIdentity } from '@/modules/rbac';
 import { toApiError } from '@/shared/api/query';
-import { notificationMessageKeys } from '../api/query-keys';
+import { messageDetailKey } from '../api/query-keys';
 import type { NotificationMessage } from '../api/types';
 import { useNotificationsApi } from '../context/notifications-api-context';
-import { blankQuery, dropMessages, isAccessLostError, isForbiddenError, retryUnlessAccessLost } from './message-cache';
-
-function isNotFoundError(error: ApiError): boolean {
-  return error.status === 404 || error.code === 'NOT_FOUND';
-}
+import {
+  blankQuery,
+  dropMessages,
+  isAccessLostError,
+  isForbiddenError,
+  isNotFoundError,
+  retryUnlessAccessLost,
+} from './message-cache';
 
 /**
  * Detalle de un mensaje (`GET /notifications/messages/{messageId}`, §12.2). Un `403` o un `401` borran todos los mensajes en
@@ -21,7 +23,7 @@ export function useNotificationMessage(messageId: string) {
   const api = useNotificationsApi();
   const identity = useSessionIdentity();
   const queryClient = useQueryClient();
-  const queryKey = [...notificationMessageKeys.detail(messageId), identity] as const;
+  const queryKey = messageDetailKey(messageId, identity);
   const query = useQuery<NotificationMessage | null>({
     queryKey,
     queryFn: async ({ signal }) => {
