@@ -1,6 +1,7 @@
 import { createTestApi } from '@/shared/api/query/testing';
-import { buildPage, mockErrorResponse, mockJsonResponse } from '@/shared/api/testing';
+import { buildPage, createFetchMock, mockErrorResponse, mockJsonResponse, mockRawResponse } from '@/shared/api/testing';
 import { createRestAuditApi, type AuditEvent } from '..';
+import { createCsvClient } from '../api/csv-client';
 
 const EVENT: AuditEvent = {
   id: 'evt-1',
@@ -124,5 +125,63 @@ describe('validación de la forma', () => {
 
     const error: unknown = await setup(mockJsonResponse({ ...leaky, id: null })).rest.getEvent('e').catch((reason: unknown) => reason);
     expect(`${JSON.stringify(error)} ${String(error)}`).not.toContain('SECRETO');
+  });
+});
+
+describe('GET /audit-events/export', () => {
+  const CSV = 'occurredAt,changes\r\n2027-01-01T18:30:00.000Z,"á ""x"""\r\n';
+  const csvResponse = (body: string, contentType = 'text/csv; charset=utf-8') =>
+    mockRawResponse(body, { headers: { 'Content-Type': contentType, 'X-Request-Id': 'req-export-1' } });
+  function setupExport(...responses: Parameters<typeof createFetchMock>) {
+    const { fetch, calls } = createFetchMock(...responses);
+    return { rest: createRestAuditApi(undefined, createCsvClient({ baseUrl: 'https://gw.test', fetch })), calls };
+  }
+
+  it('devuelve el CSV tal cual, con los filtros y sin limit, cursor, sort ni tenant', async () => {
+    const { rest, calls } = setupExport(csvResponse(CSV, 'Text/CSV;charset=UTF-8'));
+    const filters = {
+      actorId: 'usr-1',
+      resourceType: 'role',
+      resourceId: 'role-1',
+      action: 'role.create',
+      outcome: 'denied',
+      requestId: 'req-1',
+      from: '2026-12-01T06:00:00.000Z',
+      to: '2026-12-31T06:00:00.000Z',
+    } as const;
+    const extra = { limit: 20, cursor: 'c1', sort: 'occurredAt', tenantId: 'otro' };
+    await expect(rest.exportEvents({ ...filters, ...extra } as never)).resolves.toBe(CSV);
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe('/api/v1/audit-events/export');
+    expect(Object.fromEntries(url.searchParams)).toEqual(filters);
+    expect(calls[0]!.init.method).toBe('GET');
+    expect(calls[0]!.headers).toMatchObject({ Accept: 'text/csv, application/json', 'X-Request-Id': expect.any(String) });
+  });
+
+  it.each([
+    ['JSON', csvResponse('{"items":[]}', 'application/json')],
+    ['HTML', csvResponse('<html></html>', 'text/html')],
+    ['sin Content-Type', mockRawResponse(CSV)],
+    ['un CSV vacío', csvResponse('')],
+    ['un 204', mockRawResponse('', { status: 204 })],
+  ])('%s → INVALID_RESPONSE, sin el cuerpo recibido', async (_label, response) => {
+    const error: unknown = await setupExport(response).rest.exportEvents().catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ code: 'INVALID_RESPONSE', isClientError: true });
+    expect(JSON.stringify(error)).not.toMatch(/items|html|occurredAt/);
+  });
+
+  it('conserva el envelope de error, con details y folio', async () => {
+    const details = [{ field: 'query', issue: 'too_long', limit: 10_000 }];
+    const { rest } = setupExport(mockErrorResponse(422, 'AUDIT_EXPORT_TOO_LARGE', { details, requestId: 'req-422' }));
+    await expect(rest.exportEvents()).rejects.toMatchObject({ status: 422, code: 'AUDIT_EXPORT_TOO_LARGE', details, requestId: 'req-422' });
+  });
+
+  it('red y cancelación', async () => {
+    await expect(setupExport(() => Promise.reject(new Error('x'))).rest.exportEvents()).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    const controller = new AbortController();
+    controller.abort();
+    const { rest, calls } = setupExport(csvResponse(CSV));
+    await expect(rest.exportEvents({}, { signal: controller.signal })).rejects.toMatchObject({ code: 'ABORTED' });
+    expect(calls).toHaveLength(0);
   });
 });

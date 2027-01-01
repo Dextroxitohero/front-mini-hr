@@ -90,6 +90,25 @@ it.each([
   expect(expected()).toHaveFocus();
 });
 
+it.each([
+  ['en la lista: pasa a su contenedor', async () => within(await findTable()).getAllByRole('link')[0]!, () => main().getByRole('group', { name: 'Eventos' })],
+  ['en un filtro: se queda donde está', async () => from(), from],
+])('un periodo de 366 días pasa a 367 y deja de aplicarse, con el foco %s', async (_label, target, expected) => {
+  const { api, list } = mockApi();
+  renderAudit(api, `${LOG}?from=2025-12-15`);
+  await findTable();
+  expect(screen.getByText('Periodo: del 15 dic 2025 al 15 dic 2026.')).toBeInTheDocument();
+  const element = await target();
+  act(() => element.focus());
+  act(() => void jest.advanceTimersByTime(180_000));
+  expect(screen.getByText('Periodo: últimos 30 días.')).toBeInTheDocument();
+  expect(screen.getByText(/como máximo 366 días/)).toBeInTheDocument();
+  expect(expected()).toHaveFocus();
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith({ limit: 20 }, expect.anything()));
+  await findTable();
+  expect(expected()).toHaveFocus();
+});
+
 it('sin fechas, o con «Hasta», el cambio de día no vuelve a pedir la lista', async () => {
   const { api, list } = mockApi();
   renderAudit(api, `${LOG}?from=2026-12-10&to=2026-12-15`);

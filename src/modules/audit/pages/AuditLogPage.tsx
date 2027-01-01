@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { formatCivilDate } from '@/shared/datetime';
+import { AuditExport } from '../components/AuditExport';
 import { AuditFilters } from '../components/AuditFilters';
 import { AuditReadGate } from '../components/AuditReadGate';
 import { RoleHistoryNav } from '../components/RoleHistoryNav';
@@ -35,6 +36,9 @@ function IgnoredFilters({ issues }: { issues: AuditFilterIssues }) {
 export function AuditLogPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { values, issues, params, period, search, apply, clear } = useAuditFilters();
+  const periodText = period
+    ? `Periodo: del ${formatCivilDate(period.firstDay)} al ${formatCivilDate(period.lastDay)}.`
+    : `Periodo: últimos ${AUDIT_DEFAULT_RANGE_DAYS} días.`;
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
@@ -47,12 +51,9 @@ export function AuditLogPage() {
         <RoleHistoryNav filters={values} />
         <AuditFilters filters={values} hasIgnored={Object.keys(issues).length > 0} onApply={apply} onClear={clear} />
         <IgnoredFilters issues={issues} />
-        <p className="text-sm text-muted-foreground">
-          {period
-            ? `Periodo: del ${formatCivilDate(period.firstDay)} al ${formatCivilDate(period.lastDay)}.`
-            : `Periodo: últimos ${AUDIT_DEFAULT_RANGE_DAYS} días.`}
-        </p>
-        <AuditLogTable key={search} params={params} search={search} />
+        <p className="text-sm text-muted-foreground">{periodText}</p>
+        <AuditExport params={params} filterCount={Object.keys(values).length} periodText={periodText} search={search} />
+        <AuditLogTable params={params} search={search} />
       </AuditReadGate>
     </div>
   );

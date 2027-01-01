@@ -40,7 +40,8 @@ const panelKey = (target: FormTarget) => (target.mode === 'create' ? 'create' : 
  * `roles:create`/`roles:update`/`roles:delete`; §11 no define claves de plataforma para ellos, así que en
  * plataforma la pantalla es de solo lectura. La asignación de roles a membresías (FE-05-004) exige
  * `role-assignments:read` y que haya membresías que elegir. «Ver auditoría» abre el visor de 12-audit y exige
- * `audit:read` o `platform-audit:read` (FE-12-002). Todo es control de UX: el backend autoriza cada petición.
+ * `audit:read` o `platform-audit:read` (FE-12-002); no se ofrece mientras se editan permisos. Todo es control de
+ * UX: el backend autoriza cada petición.
  */
 export function RolesPage() {
   const effective = usePermissionsGate();
@@ -136,6 +137,10 @@ export function RolesPage() {
     );
   }
 
+  // Salir de la página descartaría sin aviso los permisos sin guardar. El panel no dice aquí si hay cambios: se oculta mientras se
+  // puedan editar. Con el panel sin cambios, su propio «Historial» sigue disponible.
+  const isEditingPermissions = form !== null && target?.mode === 'permissions' && canEdit && isRoleMutable(target.role);
+
   const visiblePanel = form && target ? target.mode : null;
   useEffect(() => {
     const closedPermissions = previousPanel.current === 'permissions' && visiblePanel === null;
@@ -158,7 +163,7 @@ export function RolesPage() {
           <p className="text-sm text-muted-foreground">Roles de sistema (protegidos) y roles personalizados de tu ámbito.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <RoleHistoryLink>Ver auditoría</RoleHistoryLink>
+          {isEditingPermissions ? null : <RoleHistoryLink>Ver auditoría</RoleHistoryLink>}
           {headerAction}
         </div>
       </header>

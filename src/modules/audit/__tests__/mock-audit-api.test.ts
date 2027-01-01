@@ -107,6 +107,64 @@ describe('lista', () => {
   });
 });
 
+describe('exportación', () => {
+  const HEADER = 'occurredAt,actorType,actorId,action,resourceType,resourceId,tenantId,companyId,requestId,outcome,reason,changes';
+  const BASE = { ...buildMockAuditEvents(NOW)[0]!, occurredAt: ago(1) };
+
+  it('CSV del contrato: columnas, null vacío, cambios con «;», comillas y escape de fórmulas', async () => {
+    const events = [
+      { ...BASE, requestId: null, companyId: null },
+      { ...BASE, id: 'b', occurredAt: ago(2), actor: { type: 'user', id: '=1+1' }, resourceId: '+a,"b"', requestId: '-x', outcome: 'denied', reason: '@r', changes: [] },
+      { ...BASE, id: 'c', occurredAt: ago(3), actor: { type: 'system', id: null }, resourceId: '\tz', requestId: '\rz', changes: [] },
+    ];
+    expect(await create({ events }).exportEvents()).toBe(
+      [
+        HEADER,
+        `${ago(1)},user,mock-tenant-admin,role.permissions.update,role,role-tenant-supervisor,mock-tenant,,,succeeded,,permissions:added;permissions:removed`,
+        `${ago(2)},user,'=1+1,role.permissions.update,role,"'+a,""b""",mock-tenant,,'-x,denied,'@r,`,
+        `${ago(3)},system,,role.permissions.update,role,'\tz,mock-tenant,,"'\rz",succeeded,,`,
+        '',
+      ].join('\r\n'),
+    );
+  });
+
+  it('solo su ámbito, con los filtros y sin paginar; cada exportación queda registrada sin valores', async () => {
+    const api = create();
+    const lines = (await api.exportEvents({ from: ago(60) })).trimEnd().split('\r\n');
+    expect(lines).toHaveLength(46);
+    expect(lines.join()).not.toContain('mock-other-tenant');
+    await api.exportEvents({ action: 'role.update', outcome: undefined });
+    const { items } = await api.listEvents({ action: 'audit-export.create', from: ago(60), to: new Date(NOW.getTime() + 1).toISOString() });
+    expect(items.map(({ changes }) => changes)).toEqual(
+      expect.arrayContaining([[{ field: 'from', change: 'set' }], [{ field: 'action', change: 'set' }]]),
+    );
+    expect(items[0]).toMatchObject({ actor: { type: 'user' }, tenantId: 'mock-tenant', outcome: 'succeeded' });
+
+    const platform = create({ session: MOCK_SESSIONS.superadmin });
+    expect((await platform.exportEvents()).trimEnd().split('\r\n')).toHaveLength(3);
+    const own = await platform.listEvents({ to: new Date(NOW.getTime() + 1).toISOString() });
+    expect(own.items[0]).toMatchObject({ actor: { type: 'platform' }, tenantId: null, action: 'audit-export.create' });
+  });
+
+  it('hasta 10 000 filas; con una más, 422 con el límite y sin registrar nada', async () => {
+    const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ ...BASE, id: String(index) }));
+    await expect(create({ events: rows(10_000) }).exportEvents()).resolves.toContain(HEADER);
+    const api = create({ events: rows(10_001) });
+    await expect(api.exportEvents()).rejects.toMatchObject({
+      status: 422,
+      code: 'AUDIT_EXPORT_TOO_LARGE',
+      details: [{ field: 'query', issue: 'too_long', limit: 10_000 }],
+    });
+    expect((await api.listEvents({ action: 'audit-export.create' })).items).toEqual([]);
+  });
+
+  it('autoriza y valida como la lista', async () => {
+    await expect(create({ session: null }).exportEvents()).rejects.toMatchObject({ status: 401 });
+    await expect(create({ session: MOCK_SESSIONS.employee }).exportEvents()).rejects.toMatchObject({ status: 403 });
+    await expect(create().exportEvents({ from: ago(367) })).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+  });
+});
+
 it('los fixtures cubren el vocabulario de la spec y una acción desconocida', () => {
   const actions = new Set(buildMockAuditEvents(NOW).map(({ action }) => action));
   expect([...actions].sort()).toEqual([...AUDIT_ACTIONS, 'role.archive'].sort());

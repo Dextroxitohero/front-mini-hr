@@ -65,6 +65,35 @@ describe('enlaces al historial', () => {
     expect(main().getByLabelText('Recurso (id)')).toHaveValue(roleId);
   });
 
+  it('«Ver auditoría» no puede descartar permisos sin guardar: se oculta mientras se editan y vuelve al cerrar', async () => {
+    provide();
+    const { user, location } = renderAppRoutes({ initialPath: '/app/roles', session: TENANT });
+    const link = () => main().queryByRole('link', { name: 'Ver auditoría' });
+    await user.click(await main().findByRole('button', { name: /permisos.*Nómina/i }));
+    const panel = await screen.findByRole('region', { name: 'Permisos del rol «Nómina»' });
+    await user.click((await within(panel).findAllByRole('checkbox')).find((box) => !(box as HTMLInputElement).disabled)!);
+    expect(within(panel).getByRole('button', { name: 'Guardar permisos' })).toBeEnabled();
+    expect(link()).not.toBeInTheDocument();
+    expect(main().queryByRole('link')).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancelar' }));
+    expect(link()).toBeInTheDocument();
+    await user.click(link()!);
+    expect(location.current?.pathname).toBe('/app/auditoria');
+  });
+
+  it.each<[string, Session, string, RegExp, string[] | undefined]>([
+    ['un rol de sistema', TENANT, '/app/roles', /permisos.*Administrador/i, undefined],
+    ['sin permiso de edición', TENANT, '/app/roles', /permisos.*Nómina/i, ['roles:read', 'permissions:read', 'audit:read']],
+    ['en plataforma', PLATFORM, '/admin/roles', /permisos.*SuperAdmin/i, undefined],
+  ])('en solo lectura (%s) «Ver auditoría» sigue disponible', async (_label, session, path, name, permissions) => {
+    provide(permissions);
+    const { user } = renderAppRoutes({ initialPath: path, session });
+    await user.click(await main().findByRole('button', { name }));
+    await screen.findByRole('region', { name: /^Permisos del rol/ });
+    expect(main().getByRole('link', { name: 'Ver auditoría' })).toBeInTheDocument();
+  });
+
   it.each<[string, Session, string, string[]]>([
     ['tenant', TENANT, '/app/roles', ['roles:read', 'permissions:read', 'audit:export', 'platform-audit:read']],
     ['plataforma', PLATFORM, '/admin/roles', ['platform-roles:read', 'platform-permissions:read', 'audit:read']],

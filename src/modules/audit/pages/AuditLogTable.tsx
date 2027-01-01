@@ -82,16 +82,16 @@ export interface AuditLogTableProps {
 
 /**
  * Tabla de la bitácora, con el patrón de `notifications/pages/NotificationMessagesTable`. Pide la lista al montarse, así que solo
- * debe montarse dentro de `AuditReadGate`. Móntala con una `key` por filtros: el anuncio y el foco de «Cargar más» son de una
- * lista concreta.
+ * debe montarse dentro de `AuditReadGate`. Con otros filtros u otro periodo es otra lista: el anuncio y el foco de «Cargar más»
+ * empiezan de cero, pero el contenedor se conserva para no perder el foco.
  */
 export function AuditLogTable({ params, search }: AuditLogTableProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // El mismo contenedor en todos los estados: al reintentar conserva el foco sea cual sea el resultado.
   return (
     <div ref={containerRef} role="group" aria-label="Eventos" tabIndex={-1} className="flex flex-col gap-4 outline-none">
-      {/* Sin «Hasta», el fin del periodo avanza a medianoche: es otra lista con los mismos filtros. */}
-      <AuditLogResults key={params.to} params={params} search={search} containerRef={containerRef} />
+      {/* Sin «Hasta», el fin del periodo avanza a medianoche, y uno que así pase de 366 días deja de aplicarse (cambia `search`). */}
+      <AuditLogResults key={`${search} ${params.to}`} params={params} search={search} containerRef={containerRef} />
     </div>
   );
 }
@@ -129,7 +129,7 @@ function AuditLogResults({ params, search, containerRef }: AuditLogTableProps & 
     setAnnouncement('');
   }
 
-  // A medianoche se sustituye la lista. Al limpiar un efecto de layout, lo que se va a quitar sigue en el documento.
+  // Al cambiar los filtros, o a medianoche, se sustituye la lista. Al limpiar un efecto de layout, lo que se va a quitar sigue en el documento.
   useLayoutEffect(() => () => keepFocusIn(containerRef), [containerRef]);
 
   useEffect(() => {

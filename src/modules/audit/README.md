@@ -1,6 +1,6 @@
 # 12-audit — Bitácora de auditoría (frontend)
 
-Visor de la bitácora (FE-12-001) según `contracts/API.md` §13 (`propuesto`) y la spec de 12-audit. Solo lectura.
+Visor de la bitácora (FE-12-001) según `contracts/API.md` §13 (`propuesto`) y la spec de 12-audit. Solo lectura y exportación.
 
 - **Rutas**: `/app/auditoria` y `/app/auditoria/:eventId` (tenant, `audit:read`); `/admin/auditoria` y `/admin/auditoria/:eventId`
   (plataforma, `platform-audit:read`). Son las mismas páginas: los enlaces entre ellas son relativos.
@@ -18,6 +18,11 @@ Visor de la bitácora (FE-12-001) según `contracts/API.md` §13 (`propuesto`) y
   «Hasta» pasa a incluir el día nuevo y la lista se vuelve a pedir. Entre medias la consulta no cambia.
 - **Historial de roles** (FE-12-002): con `resourceType` `role` o `role-assignment`, `RoleHistoryNav` alterna entre los dos, porque
   §13.2 admite uno por consulta. Se llega desde `/app/roles` y `/admin/roles`. Sesiones (D-2) y tarifas (D-13) no tienen UI todavía.
+- **Exportación** (FE-12-005, `AuditExport`): «Exportar CSV» exige, además de la lectura, `audit:export` o `platform-audit:export`. Pide
+  confirmación, porque cada exportación queda registrada, y usa los filtros aplicados. El CSV se descarga por `Blob` como
+  `auditoria-<AAAA-MM-DD>.csv` (fecha en la zona de la sesión) y no entra en la caché. Un solo envío en curso, sin reintentos
+  automáticos; si la vista se desmonta, se cancela. `csv-client.ts` adapta el cliente REST compartido, que solo admite JSON: cuando
+  ADR-004 defina las cabeceras de sesión, hay que dárselas también a él.
 - **Sin valores**: `parse.ts` copia solo los campos de §13.1; de cada cambio, `field` y `change`. Un `change` desconocido se
   muestra como «Otro cambio», sin el texto recibido.
 - **Catálogo** (`components/labels.ts`, `api/types.ts`): una acción, un tipo de recurso o un resultado que no se conocen se muestran

@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react';
-import { buildPage, createFetchMock, mockJsonResponse } from '@/shared/api/testing';
+import { buildPage, createFetchMock, mockJsonResponse, mockRawResponse } from '@/shared/api/testing';
 import { MOCK_SESSIONS, SessionProvider } from '@/shared/auth';
 import { AuditApiProvider, useAuditApi, type AuditApi, type AuditApiProviderProps } from '..';
 import type { createMockAuditApi } from '../mocks';
@@ -59,6 +59,13 @@ describe('AuditApiProvider según la puerta', () => {
   it.each([undefined, 'mock'] as const)('production con source=%s: siempre REST, nunca datos ficticios', async (source) => {
     await expect(provided({ source }).listEvents()).resolves.toEqual(buildPage([]));
     expect(calls[0]!.url).toBe('http://localhost:3000/api/v1/audit-events');
+  });
+
+  it('production: la exportación también va al Gateway', async () => {
+    const csv = createFetchMock(mockRawResponse('occurredAt\r\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }));
+    globalThis.fetch = csv.fetch as unknown as typeof globalThis.fetch;
+    await expect(provided().exportEvents()).resolves.toBe('occurredAt\r\n');
+    expect(csv.calls[0]!.url).toBe('http://localhost:3000/api/v1/audit-events/export');
   });
 
   it('staging: mock por defecto, sin llamar al Gateway', async () => {

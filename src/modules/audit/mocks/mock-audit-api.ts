@@ -24,6 +24,7 @@ import {
   type AuditEvent,
   type AuditEventListParams,
 } from '../api/types';
+import { toAuditCsv } from './csv';
 import { buildMockAuditEvents } from './fixtures';
 
 export interface AuditMockFailure {
@@ -46,6 +47,7 @@ export interface MockAuditApiOptions {
 
 const CURSOR_PREFIX = 'mock-audit-cursor:';
 const DAY_MS = 86_400_000;
+const EXPORT_MAX_ROWS = 10_000;
 
 function mockError({ status, code, details }: AuditMockFailure): ApiError {
   const requestId = generateRequestId();
@@ -142,9 +144,11 @@ export function createMockAuditApi({
   session,
   latencyMs = 0,
   now = () => new Date(),
-  events = buildMockAuditEvents(now()),
+  events: initialEvents = buildMockAuditEvents(now()),
   failures = {},
 }: MockAuditApiOptions): AuditApi {
+  let events = initialEvents;
+
   /** Eventos del ámbito de la sesión (spec regla 6): los de su tenant, o los de plataforma (`tenantId: null`). */
   async function begin(operation: keyof AuditApi, { signal }: AuditRequestOptions): Promise<AuditEvent[]> {
     await wait(latencyMs, signal);
@@ -163,30 +167,35 @@ export function createMockAuditApi({
     return events.filter(({ tenantId }) => tenantId === (isPlatform ? null : session.tenantId));
   }
 
+  /** Los de `visible` que cumplen los filtros, ya validados, en el orden pedido. */
+  function search(visible: readonly AuditEvent[], params: AuditEventListParams): AuditEvent[] {
+    checkFilters(params);
+    const { actorId, resourceType, resourceId, action, outcome, requestId, sort = '-occurredAt' } = params;
+    const { start, end } = readRange(params, now());
+    const wanted = { resourceType, resourceId, action, outcome, requestId };
+    const direction = sort === 'occurredAt' ? 1 : -1;
+    return visible
+      .filter((event) => {
+        const time = Date.parse(event.occurredAt);
+        return (
+          time >= start &&
+          time < end &&
+          (actorId === undefined || event.actor.id === actorId) &&
+          Object.entries(wanted).every(([field, value]) => value === undefined || event[field as keyof typeof wanted] === value)
+        );
+      })
+      .sort((a, b) => direction * (a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id)));
+  }
+
   return {
     async listEvents(params = {}, options = {}) {
       const visible = await begin('listEvents', options);
-      const { actorId, resourceType, resourceId, action, outcome, requestId } = params;
-      const { limit = PAGINATION_DEFAULT_LIMIT, cursor, sort = '-occurredAt' } = params;
+      const { limit = PAGINATION_DEFAULT_LIMIT, cursor } = params;
       if (!Number.isInteger(limit) || limit < 1 || limit > PAGINATION_MAX_LIMIT) {
         throw invalid('limit', 'out_of_range');
       }
-      checkFilters(params);
       const offset = readOffset(cursor);
-      const { start, end } = readRange(params, now());
-      const wanted = { resourceType, resourceId, action, outcome, requestId };
-      const direction = sort === 'occurredAt' ? 1 : -1;
-      const found = visible
-        .filter((event) => {
-          const time = Date.parse(event.occurredAt);
-          return (
-            time >= start &&
-            time < end &&
-            (actorId === undefined || event.actor.id === actorId) &&
-            Object.entries(wanted).every(([field, value]) => value === undefined || event[field as keyof typeof wanted] === value)
-          );
-        })
-        .sort((a, b) => direction * (a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id)));
+      const found = search(visible, params);
       const next = offset + limit;
       const hasMore = next < found.length;
       return {
@@ -200,6 +209,38 @@ export function createMockAuditApi({
         throw mockError({ status: 404, code: 'NOT_FOUND' });
       }
       return copy(found);
+    },
+    async exportEvents(filters = {}, options = {}) {
+      const found = search(await begin('exportEvents', options), filters);
+      if (found.length > EXPORT_MAX_ROWS) {
+        throw mockError({
+          status: 422,
+          code: 'AUDIT_EXPORT_TOO_LARGE',
+          details: [{ field: 'query', issue: 'too_long', limit: EXPORT_MAX_ROWS }],
+        });
+      }
+      // La exportación también se audita (spec regla 7), con los nombres de los filtros y sin sus valores.
+      const { scope, userId, tenantId } = session!;
+      const requestId = generateRequestId();
+      const names = Object.entries(filters).flatMap(([name, value]) => (value === undefined ? [] : [name]));
+      events = [
+        ...events,
+        {
+          id: `mock-audit-export-${requestId}`,
+          occurredAt: now().toISOString(),
+          actor: { type: scope === 'platform' ? 'platform' : 'user', id: userId },
+          action: 'audit-export.create',
+          resourceType: 'audit-export',
+          resourceId: null,
+          tenantId,
+          companyId: null,
+          requestId,
+          outcome: 'succeeded',
+          reason: null,
+          changes: names.map((field) => ({ field, change: 'set' })),
+        },
+      ];
+      return toAuditCsv(found);
     },
   };
 }

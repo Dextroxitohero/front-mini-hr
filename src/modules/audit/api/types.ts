@@ -2,10 +2,12 @@
 import type { IsoInstant, OpaqueId, PaginationParams } from '@/shared/api';
 import type { PermissionKey } from '@/shared/auth';
 
-/** Permisos de lectura del módulo (§13.4), uno por ámbito. Los de exportación son de FE-12-005. */
+/** Permisos del módulo (§13.4): lectura y exportación, uno por ámbito. */
 export const AUDIT_PERMISSIONS = {
   read: 'audit:read',
   platformRead: 'platform-audit:read',
+  export: 'audit:export',
+  platformExport: 'platform-audit:export',
 } as const satisfies Record<string, PermissionKey>;
 
 /** Acciones conocidas (spec regla 3, D-12). El catálogo lo cierra el servidor; una acción nueva es un cambio compatible. */
