@@ -203,7 +203,6 @@ describe.each(SCREENS)('$name: «Reintentar» (FE-05-005-FIX3 L-4)', ({ name, ui
     ['con respuesta anterior', true, (ctx) => fails(ctx, 0)],
     ['con respuesta mal formada', false, (ctx) => ctx.resolve(0, null)],
   ])('%s: muestra la carga, no duplica la petición y no pierde el foco', async (_label, seeded, breakIt) => {
-    const user = setupUser();
     const ctx = setup();
     if (seeded) {
       await ctx.seedInvalidated();
@@ -221,8 +220,14 @@ describe.each(SCREENS)('$name: «Reintentar» (FE-05-005-FIX3 L-4)', ({ name, ui
     expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
     expect(focusTarget()).toHaveFocus();
     expectNoAccess(ctx);
+  });
 
-    // Vuelve a fallar: el error reaparece y el teclado también sirve.
+  it('si vuelve a fallar, el error reaparece sin mover el foco, y el teclado también sirve', async () => {
+    const user = setupUser();
+    const ctx = setup();
+    ctx.show(ui);
+    await fails(ctx, 0);
+    await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
     await fails(ctx, 1);
     const again = await screen.findByRole('button', { name: 'Reintentar' });
     expect(focusTarget()).toHaveFocus();

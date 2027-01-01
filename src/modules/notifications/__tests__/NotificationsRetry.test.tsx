@@ -123,6 +123,21 @@ function deferred<T>() {
 }
 
 describe('filtros rápidos', () => {
+  // El primero, porque es ligero: el primer test de cada archivo paga además el arranque.
+  it.each([
+    ['Pendientes', 'queued'],
+    ['Enviados', 'sent-delivered'],
+    ['Fallidos', 'failed'],
+    ['Reintentables', 'failed-retryable'],
+  ])('%s: pulsarlo otra vez lo quita', async (name, value) => {
+    const { user, location } = renderRoute(mockApi([FAILED]).api, `${HISTORY}?status=${value}`);
+    await main().findByRole('group', { name: 'Filtros rápidos' });
+    expect(quick(name)).toHaveAttribute('aria-pressed', 'true');
+    await user.click(quick(name));
+    expect(location.current?.search).toBe('');
+    expect(quick(name)).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it.each([
     ['Pendientes', 'queued', { status: 'queued' }, ['En cola']],
     ['Enviados', 'sent-delivered', {}, ['Enviado', 'Entregado']],
@@ -140,20 +155,6 @@ describe('filtros rápidos', () => {
       expect((await rows()).map((row) => within(row).getAllByRole('cell').at(-1)!.textContent)).toEqual(statuses),
     );
     expect(list).toHaveBeenLastCalledWith({ ...params, limit: 20 }, expect.anything());
-  });
-
-  it.each([
-    ['Pendientes', 'queued'],
-    ['Enviados', 'sent-delivered'],
-    ['Fallidos', 'failed'],
-    ['Reintentables', 'failed-retryable'],
-  ])('%s: pulsarlo otra vez lo quita', async (name, value) => {
-    const { user, location } = renderRoute(mockApi([FAILED]).api, `${HISTORY}?status=${value}`);
-    await main().findByRole('group', { name: 'Filtros rápidos' });
-    expect(quick(name)).toHaveAttribute('aria-pressed', 'true');
-    await user.click(quick(name));
-    expect(location.current?.search).toBe('');
-    expect(quick(name)).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('se lee de la URL y se combina con canal y tipo; otro filtro rápido lo sustituye', async () => {

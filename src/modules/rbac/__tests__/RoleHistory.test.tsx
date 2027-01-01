@@ -49,6 +49,17 @@ describe('enlaces al historial', () => {
     expect(roleHistoryPath('tenant', 'a/b&c=d')).toBe('/app/auditoria?resourceType=role&resourceId=a%2Fb%26c%3Dd');
   });
 
+  // El primero, porque es ligero: el primer test de cada archivo paga además el arranque.
+  it.each([
+    ['tenant', TENANT, '/app'],
+    ['plataforma', PLATFORM, '/admin'],
+  ] as const)('%s: sin un rol abierto solo está «Ver auditoría», que abre el visor de todos los roles', async (_scope, session, base) => {
+    provide();
+    renderAppRoutes({ initialPath: `${base}/roles`, session });
+    expect(await main().findByRole('link', { name: 'Ver auditoría' })).toHaveAttribute('href', `${base}/auditoria?resourceType=role`);
+    expect(main().queryByRole('link', { name: 'Historial' })).not.toBeInTheDocument();
+  });
+
   it.each<[string, Session, string, string, string]>([
     ['tenant', TENANT, '/app', 'Nómina', 'role-tenant-payroll'],
     ['plataforma', PLATFORM, '/admin', 'SuperAdmin', 'role-platform-superadmin'],
@@ -66,16 +77,6 @@ describe('enlaces al historial', () => {
     expect(list).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledWith({ resourceType: 'role', resourceId: roleId, limit: 20 }, expect.anything());
     expect(main().getByLabelText('Recurso (id)')).toHaveValue(roleId);
-  });
-
-  it.each([
-    ['tenant', TENANT, '/app'],
-    ['plataforma', PLATFORM, '/admin'],
-  ] as const)('%s: sin un rol abierto solo está «Ver auditoría», que abre el visor de todos los roles', async (_scope, session, base) => {
-    provide();
-    renderAppRoutes({ initialPath: `${base}/roles`, session });
-    expect(await main().findByRole('link', { name: 'Ver auditoría' })).toHaveAttribute('href', `${base}/auditoria?resourceType=role`);
-    expect(main().queryByRole('link', { name: 'Historial' })).not.toBeInTheDocument();
   });
 
   it('«Ver auditoría» no puede descartar permisos sin guardar: se oculta mientras se editan', async () => {

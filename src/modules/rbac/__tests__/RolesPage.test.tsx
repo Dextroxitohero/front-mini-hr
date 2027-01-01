@@ -1,14 +1,16 @@
 import { screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, type Session } from '@/shared/auth';
 import { RbacApiProvider, RolesPage, type RbacApi } from '..';
 import { MOCK_TENANT_ROLES, createMockRbacApi, type MockRbacApiOptions } from '../mocks';
+import { installSimulatedClock, setupUser } from './simulated-clock';
+
+installSimulatedClock();
 
 function renderRolesPage(api: RbacApi, session: Session | null = MOCK_SESSIONS.tenantAdmin) {
   return {
-    user: userEvent.setup(),
+    user: setupUser(),
     ...renderWithQueryClient(
       <SessionProvider initialSession={session}>
         <RbacApiProvider api={api}>
@@ -78,7 +80,7 @@ describe('RolesPage', () => {
   });
 
   it('carga: muestra estado de carga mientras resuelve permisos y roles', async () => {
-    renderRolesPage(mockApi());
+    renderRolesPage(mockApi({ latencyMs: 200 }));
 
     expect(screen.getByRole('status')).toHaveTextContent('Cargando permisos…');
     expect(await screen.findByText('Cargando roles de sistema y personalizados…')).toBeInTheDocument();
@@ -169,29 +171,31 @@ describe('RolesPage', () => {
   });
 
   describe('paginación por cursor', () => {
-    const manyRoles = Array.from({ length: 25 }, (_, index) => ({
+    const manyRoles = Array.from({ length: 3 }, (_, index) => ({
       ...MOCK_TENANT_ROLES[2]!,
       id: `role-${String(index).padStart(2, '0')}`,
       name: `Rol ${String(index).padStart(2, '0')}`,
     }));
 
     it('"Cargar más" pide la siguiente página con el cursor', async () => {
-      const api = mockApi({ roles: manyRoles });
+      // Páginas de 2: pintar las 20 filas reales es lo que más tarda.
+      const server = createMockRbacApi({ session: MOCK_SESSIONS.tenantAdmin, roles: manyRoles });
+      const api = mockApi();
+      jest.mocked(api.listRoles).mockImplementation((params, options) => server.listRoles({ ...params, limit: 2 }, options));
       const { user } = renderRolesPage(api);
 
       const table = await screen.findByRole('table');
-      expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(21);
+      expect(within(table).getAllByRole('row')).toHaveLength(3);
 
-      // Por su texto: buscar por rol calcula el nombre de los botones de las 20 filas. Abajo se busca por rol con una lista corta.
-      await user.click(screen.getByText('Cargar más'));
+      await user.click(screen.getByRole('button', { name: 'Cargar más' }));
 
-      expect(await screen.findByText('Rol 24')).toBeInTheDocument();
-      expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(26);
+      expect(await screen.findByText('Rol 02')).toBeInTheDocument();
+      expect(within(table).getAllByRole('row')).toHaveLength(4);
       expect(api.listRoles).toHaveBeenLastCalledWith(
-        { sort: 'name', cursor: 'mock-cursor:20', limit: 20 },
+        { sort: 'name', cursor: 'mock-cursor:2', limit: 20 },
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
-      expect(screen.queryByText('Cargar más')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     });
 
     it('un error en la siguiente página conserva las filas y muestra folio', async () => {

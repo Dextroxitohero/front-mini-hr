@@ -68,6 +68,27 @@ const VALID: [title: string, name: string, label: string, value: string, params:
   ['from, 366 días hasta hoy', 'from', 'Desde', '2025-12-15', { from: '2025-12-15T06:00:00.000Z', to: TODAY_END }],
 ];
 
+const TOO_LONG = /como máximo 366 días/;
+const ORDER = /no puede ser posterior/;
+
+// El primero, porque es ligero: el primer test de cada archivo paga además el arranque.
+it.each<[string, Record<string, string>, string, RegExp]>([
+  ['actorId de 129 caracteres', { 'Actor (id)': 'x'.repeat(129) }, 'Actor (id)', /hasta 128 caracteres/],
+  ['resourceId de 258 caracteres', { 'Recurso (id)': 'x'.repeat(258) }, 'Recurso (id)', /hasta 257 caracteres/],
+  ['from posterior a hoy, sin to', { Desde: '2026-12-16' }, 'Desde', ORDER],
+  ['367 días hasta hoy, sin to', { Desde: '2025-12-14' }, 'Desde', TOO_LONG],
+])('%s en el formulario: no se aplica ni ese filtro ni los demás, y el foco va al campo', async (_label, invalid, label, reason) => {
+  const view = setup();
+  await findTable();
+  Object.entries(invalid).forEach(([name, value]) => fill(name, value));
+  fill('Resultado', 'denied');
+  await apply(view);
+  expect(field(label)).toHaveFocus();
+  expect(field(label)).toHaveAccessibleDescription(reason);
+  expect(view.location.current?.search).toBe('');
+  expect(view.list).toHaveBeenCalledTimes(1);
+});
+
 describe.each(VALID)('solo %s', (_title, name, label, value, params) => {
   const search = `?${new URLSearchParams({ [name]: value })}`;
 
@@ -108,9 +129,6 @@ describe.each(VALID)('solo %s', (_title, name, label, value, params) => {
   });
 });
 
-const TOO_LONG = /como máximo 366 días/;
-const ORDER = /no puede ser posterior/;
-
 it.each<[string, Record<string, string>, string[], RegExp]>([
   ['actorId de 129 caracteres', { actorId: 'x'.repeat(129) }, ['Actor (id)'], /hasta 128 caracteres/],
   ['actorId con un carácter de control', { actorId: 'a\u0007b' }, ['Actor (id)'], /caracteres de control/],
@@ -133,23 +151,6 @@ it.each<[string, Record<string, string>, string[], RegExp]>([
   expect(items.map((item) => item?.split(':')[0])).toEqual(labels);
   items.forEach((item) => expect(item).toMatch(reason));
   expect(await exported(view)).toEqual({});
-});
-
-it.each<[string, Record<string, string>, string, RegExp]>([
-  ['actorId de 129 caracteres', { 'Actor (id)': 'x'.repeat(129) }, 'Actor (id)', /hasta 128 caracteres/],
-  ['resourceId de 258 caracteres', { 'Recurso (id)': 'x'.repeat(258) }, 'Recurso (id)', /hasta 257 caracteres/],
-  ['from posterior a hoy, sin to', { Desde: '2026-12-16' }, 'Desde', ORDER],
-  ['367 días hasta hoy, sin to', { Desde: '2025-12-14' }, 'Desde', TOO_LONG],
-])('%s en el formulario: no se aplica ni ese filtro ni los demás, y el foco va al campo', async (_label, invalid, label, reason) => {
-  const view = setup();
-  await findTable();
-  Object.entries(invalid).forEach(([name, value]) => fill(name, value));
-  fill('Resultado', 'denied');
-  await apply(view);
-  expect(field(label)).toHaveFocus();
-  expect(field(label)).toHaveAccessibleDescription(reason);
-  expect(view.location.current?.search).toBe('');
-  expect(view.list).toHaveBeenCalledTimes(1);
 });
 
 describe('«Atrás» y «Adelante»', () => {

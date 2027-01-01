@@ -55,26 +55,7 @@ describe.each([
   ['tenant', LOG, SESSION, 'audit:read', EVENT, 'platform-audit:read'],
   ['plataforma', ADMIN_LOG, SUPERADMIN, 'platform-audit:read', PLATFORM_EVENT, 'audit:read'],
 ] as const)('%s', (_scope, log, session, read, event, otherScopeRead) => {
-  it('con el permiso: el menú lleva a la lista, y la lista al detalle', async () => {
-    grant(read);
-    const { user, location } = renderAudit(mockApi([event], session).api, log.replace('/auditoria', ''), { session });
-    await user.click(await menu().findByRole('link', { name: 'Auditoría' }));
-    expect(location.current?.pathname).toBe(log);
-    await user.click(within(await findTable()).getByRole('link'));
-    expect(location.current?.pathname).toBe(`${log}/evt-1`);
-    expect(await main().findByText('Id del evento')).toBeInTheDocument();
-  });
-
-  it('con el permiso: el detalle marca su entrada en el menú y vuelve a la lista', async () => {
-    grant(read);
-    const { user, location } = renderAudit(mockApi([event], session).api, `${log}/evt-1`, { session });
-    expect(await main().findByText('Id del evento')).toBeInTheDocument();
-    expect(menu().getByRole('link', { name: 'Auditoría' })).toHaveAttribute('aria-current', 'page');
-    await user.click(main().getByRole('link', { name: 'Volver a auditoría' }));
-    expect(location.current?.pathname).toBe(log);
-    expect(await findTable()).toBeInTheDocument();
-  });
-
+  // El primero, porque es ligero: el primer test de cada archivo paga además el arranque.
   describe.each([log, `${log}/evt-1`])('%s falla cerrada', (path) => {
     function setup() {
       const { api, list, get } = mockApi([event], session);
@@ -126,6 +107,26 @@ describe.each([
       expect(await main().findByText(ACTOR)).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     });
+  });
+
+  it('con el permiso: el menú lleva a la lista, y la lista al detalle', async () => {
+    grant(read);
+    const { user, location } = renderAudit(mockApi([event], session).api, log.replace('/auditoria', ''), { session });
+    await user.click(await menu().findByRole('link', { name: 'Auditoría' }));
+    expect(location.current?.pathname).toBe(log);
+    await user.click(within(await findTable()).getByRole('link'));
+    expect(location.current?.pathname).toBe(`${log}/evt-1`);
+    expect(await main().findByText('Id del evento')).toBeInTheDocument();
+  });
+
+  it('con el permiso: el detalle marca su entrada en el menú y vuelve a la lista', async () => {
+    grant(read);
+    const { user, location } = renderAudit(mockApi([event], session).api, `${log}/evt-1`, { session });
+    expect(await main().findByText('Id del evento')).toBeInTheDocument();
+    expect(menu().getByRole('link', { name: 'Auditoría' })).toHaveAttribute('aria-current', 'page');
+    await user.click(main().getByRole('link', { name: 'Volver a auditoría' }));
+    expect(location.current?.pathname).toBe(log);
+    expect(await findTable()).toBeInTheDocument();
   });
 });
 
