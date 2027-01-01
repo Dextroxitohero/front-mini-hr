@@ -176,6 +176,24 @@ describe('GET /audit-events/export', () => {
     await expect(rest.exportEvents()).rejects.toMatchObject({ status: 422, code: 'AUDIT_EXPORT_TOO_LARGE', details, requestId: 'req-422' });
   });
 
+  it('espera 60 s, más que una petición normal, y entonces acaba en TIMEOUT', async () => {
+    jest.useFakeTimers();
+    try {
+      const { rest, calls } = setupExport(
+        (_url, { signal }) => new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('abort')))),
+      );
+      const settled = jest.fn();
+      const result = rest.exportEvents().catch((reason: unknown) => reason).finally(settled);
+      await jest.advanceTimersByTimeAsync(59_999);
+      expect(calls[0]!.init.signal!.aborted).toBe(false);
+      expect(settled).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(await result).toMatchObject({ code: 'TIMEOUT', isClientError: true });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('red y cancelación', async () => {
     await expect(setupExport(() => Promise.reject(new Error('x'))).rest.exportEvents()).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
     const controller = new AbortController();

@@ -21,6 +21,7 @@ import {
   loadMore,
   main,
   mockApi,
+  pageOf,
   refocusWindow,
   renderAudit,
   rows,
@@ -168,11 +169,13 @@ describe('pérdida de acceso con eventos cargados', () => {
     ['FORBIDDEN con otro status', createMockError({ status: 400, code: 'FORBIDDEN' }), DENIED],
     ['401', unauthenticated(), 'Tu sesión no es válida'],
   ])('%s a mitad de la paginación: borra las páginas, y un 500 posterior no las devuelve', async (_label, error, text) => {
-    const { api, list } = mockApi(build(45));
+    const { api, list } = mockApi();
+    // Páginas cortas: pintar las 20 filas reales es lo que más tarda.
+    list.mockImplementation(async ({ cursor } = {}) => (cursor ? pageOf(build(4).slice(2), 'c2') : pageOf(build(2), 'c1')));
     const { user, queryClient } = renderAudit(api);
     const table = await findTable();
     await user.click(loadMore());
-    await waitFor(() => expect(rows(table)).toHaveLength(40));
+    await waitFor(() => expect(rows(table)).toHaveLength(4));
 
     list.mockRejectedValueOnce(error);
     await user.click(loadMore());
@@ -186,7 +189,7 @@ describe('pérdida de acceso con eventos cargados', () => {
     expect(screen.queryByText(ACTOR)).not.toBeInTheDocument();
 
     refocusWindow();
-    expect(rows(await findTable())).toHaveLength(20);
+    expect(rows(await findTable())).toHaveLength(2);
     expect(screen.queryByText(/en total/)).not.toBeInTheDocument();
   });
 

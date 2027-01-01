@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { effectivePermissionsKey, useSessionIdentity, useSessionTimeZone } from '@/modules/rbac';
 import { isUnauthenticatedError, toApiError } from '@/shared/api/query';
 import { auditLogKeys } from '../api/query-keys';
@@ -28,13 +28,27 @@ function downloadCsv(csv: string, fileName: string): void {
 }
 
 /**
+ * Recarga las listas. Recargar cancela lo que esté en curso, así que antes espera a las páginas de «Cargar más»: si no, se perderían sin
+ * aviso. Una carga o recarga en curso no se espera: pudo pedirse antes de la exportación, y la nueva la sustituye.
+ */
+async function reloadLists(queryClient: QueryClient): Promise<void> {
+  const loadingMore = queryClient.getQueryCache().findAll({
+    queryKey: auditLogKeys.lists(),
+    predicate: ({ state }) => state.fetchStatus !== 'idle' && Boolean(state.fetchMeta?.fetchMore),
+  });
+  // También si la página falla o se cancela.
+  await Promise.allSettled(loadingMore.map((query) => query.promise));
+  await queryClient.invalidateQueries({ queryKey: auditLogKeys.lists() });
+}
+
+/**
  * Exporta la bitácora (`GET /audit-events/export`, §13.2) y descarga el CSV. Devuelve el nombre del archivo, o `null` si la vista se
  * desmontó antes (otra sesión, permiso perdido): entonces no se descarga nada. El CSV no entra en la caché.
  *
  * Es una mutación aunque sea un `GET`: cada llamada queda registrada, así que no se reintenta ni se revalida sola. Mientras haya una
  * en curso, otra llamada devuelve la misma.
  *
- * - Al terminar, recarga las listas: ya incluyen su `audit-export.create`.
+ * - Al terminar, recarga las listas, que ya incluyen su `audit-export.create`, sin cortar un «Cargar más» en curso. Si falla, no.
  * - `401`: borra los eventos cargados, igual que `useAuditLog`.
  * - `403`: vuelve a pedir los permisos efectivos, que estaban desactualizados. La lista se queda: leer es otro permiso.
  */
@@ -69,7 +83,8 @@ export function useAuditExport(): (filters: AuditEventFilters) => Promise<string
     },
     onSuccess: (fileName) => {
       if (fileName !== null) {
-        void queryClient.invalidateQueries({ queryKey: auditLogKeys.lists() });
+        // Sin esperarla: el diálogo se cierra en cuanto se descarga el archivo.
+        void reloadLists(queryClient);
       }
     },
     onError: async (raw) => {

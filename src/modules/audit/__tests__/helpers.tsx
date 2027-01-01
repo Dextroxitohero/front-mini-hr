@@ -73,11 +73,17 @@ export function lastingClient() {
 export const cached = (client: QueryClient) =>
   JSON.stringify(client.getQueryCache().findAll({ queryKey: ['audit-log'] }).map((query) => query.state.data ?? null));
 
-export const main = () => within(screen.getByRole('main'));
-export const findTable = () => screen.findByRole('table', { name: 'Eventos de auditoría' });
-export const rows = (table: HTMLElement) => within(table).getAllByRole('row').slice(1);
-export const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => cell.textContent);
-export const loadMore = () => main().getByRole('button', { name: 'Cargar más' });
+/**
+ * Con `hidden`, Testing Library no calcula los estilos de cada elemento y sus ancestros: es varias veces más rápido, y estas consultas
+ * se repiten en casi todos los tests, que con el equipo cargado superaban los 5 s. Que la tabla sea accesible se comprueba en
+ * `AuditLog.test.tsx`.
+ */
+const FAST = { hidden: true } as const;
+export const main = () => within(screen.getByRole('main', FAST));
+export const findTable = () => screen.findByRole('table', { name: 'Eventos de auditoría', ...FAST });
+export const rows = (table: HTMLElement) => within(table).getAllByRole('row', FAST).slice(1);
+export const cells = (row: HTMLElement) => within(row).getAllByRole('cell', FAST).map((cell) => cell.textContent);
+export const loadMore = () => main().getByRole('button', { name: 'Cargar más', ...FAST });
 export const forbidden = () => createMockError({ status: 403, code: 'FORBIDDEN' });
 export const unauthenticated = () =>
   createMockError({ status: 401, code: 'UNAUTHENTICATED', requestId: 'req-401', message: 'Tu sesión no es válida.' });

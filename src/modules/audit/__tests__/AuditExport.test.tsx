@@ -242,7 +242,8 @@ describe('con permiso', () => {
     ['red', createMockError({ status: 0, code: 'NETWORK_ERROR', message: 'No pudimos conectar con el servidor.' }), /No pudimos conectar con el servidor/],
   ])('%s: se muestra con el foco en el mensaje, sin toast, sin descarga y sin reintento; la lista sigue', async (_label, error, text) => {
     const notifyError = jest.fn();
-    const { user, exportEvents } = setup(LOG, { queryClient: createTestQueryClient({ notifyError }) });
+    const { api, user, exportEvents } = setup(LOG, { queryClient: createTestQueryClient({ notifyError }) });
+    await findTable();
     exportEvents.mockRejectedValueOnce(error);
     await confirmExport(user);
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
@@ -252,6 +253,8 @@ describe('con permiso', () => {
     expect(notifyError).not.toHaveBeenCalled();
     expect(createUrl).not.toHaveBeenCalled();
     expect(await findTable()).toHaveTextContent(ACTOR);
+    // Un fallo no deja evento en la bitácora: no hay nada que recargar.
+    expect(api.listEvents).toHaveBeenCalledTimes(1);
 
     // Volver a exportar quita el error.
     await confirmExport(user);
@@ -443,4 +446,62 @@ it('con el adaptador mock descarga un CSV con los eventos de la lista, y la expo
   expect(await within(await findTable()).findByText('Exportación de auditoría')).toBeInTheDocument();
   const { items } = await api.listEvents({ action: 'audit-export.create' });
   expect(items).toHaveLength(1);
+});
+
+describe('la lista al terminar la exportación', () => {
+  const EXPORTED = 'Exportación de auditoría';
+
+  /** El adaptador mock (la exportación deja su evento), con 25 eventos y la petición siguiente de la lista en manos del test. */
+  async function setupPending(start: (view: ReturnType<typeof renderAudit>) => Promise<unknown>) {
+    grant('audit:read', 'audit:export');
+    const { api, list } = mockApi(build(25));
+    const view = renderAudit(api);
+    expect(rows(await findTable())).toHaveLength(20);
+    let deliver!: (page: ReturnType<typeof pageOf>) => void;
+    let fail!: (error: unknown) => void;
+    list.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        deliver = resolve;
+        fail = reject;
+      }),
+    );
+    await start(view);
+    expect(list).toHaveBeenCalledTimes(2);
+    const { signal } = list.mock.calls[1]![1]!;
+    await confirmExport(view.user);
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    return { list, signal: signal!, deliver, fail };
+  }
+
+  it('no cancela un «Cargar más» en curso: espera a esa página y después recarga', async () => {
+    const { list, signal, deliver } = await setupPending(({ user }) => user.click(loadMore()));
+    expect(signal.aborted).toBe(false);
+    expect(list).toHaveBeenCalledTimes(2);
+
+    await act(async () => deliver(pageOf(build(25).slice(20))));
+    expect(await within(await findTable()).findByText(EXPORTED)).toBeInTheDocument();
+    // Las dos páginas, más el evento de la exportación.
+    await waitFor(async () => expect(rows(await findTable())).toHaveLength(26));
+    expect(signal.aborted).toBe(false);
+    expect(list).toHaveBeenCalledTimes(4);
+  });
+
+  it('si esa página falla, también recarga', async () => {
+    const { list, fail } = await setupPending(({ user }) => user.click(loadMore()));
+    expect(list).toHaveBeenCalledTimes(2);
+    await act(async () => fail(failure('req-pagina')));
+    expect(await within(await findTable()).findByText(EXPORTED)).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(loadMore()).toBeEnabled();
+  });
+
+  it('una recarga en curso no se espera: se sustituye, porque pudo pedirse antes de la exportación', async () => {
+    const { list, signal } = await setupPending(async ({ queryClient }) => {
+      act(() => void queryClient.invalidateQueries({ queryKey: ['audit-log'] }));
+    });
+    expect(await within(await findTable()).findByText(EXPORTED)).toBeInTheDocument();
+    expect(signal.aborted).toBe(true);
+    expect(list).toHaveBeenCalledTimes(3);
+  });
 });
