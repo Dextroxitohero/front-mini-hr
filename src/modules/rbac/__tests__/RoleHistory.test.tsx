@@ -1,10 +1,14 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { configure, screen, waitFor, within } from '@testing-library/react';
 import { useNavigate } from 'react-router';
 import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { EVENT, findTable, forbidden, mockApi, renderAudit, rows, unauthenticated, unavailable } from '@/modules/audit/__tests__/helpers';
 import { MOCK_SESSIONS, type Session } from '@/shared/auth';
 import { roleHistoryPath } from '..';
 import { createMockRbacApi, deriveAuthorizationContext } from '../mocks';
+
+// Como `FAST` en `helpers.tsx` de auditoría: con el equipo cargado estos tests superaban los 5 s.
+// «Ver auditoría» se comprueba aquí de forma estricta; «Historial», en `RolePermissions.test.tsx`.
+configure({ defaultHidden: true });
 
 const { tenantAdmin: TENANT, superadmin: PLATFORM } = MOCK_SESSIONS;
 const OLD_PATH = '/app/roles/auditoria';
@@ -51,9 +55,6 @@ describe('enlaces al historial', () => {
     const own = { ...EVENT, tenantId: session.tenantId, resourceId: roleId };
     const { api, list } = mockApi([own, { ...own, id: 'evt-2', resourceId: 'otro-rol' }], session);
     const { user, location } = renderAudit(api, `${base}/roles`, { session });
-    expect(await main().findByRole('link', { name: 'Ver auditoría' })).toHaveAttribute('href', `${base}/auditoria?resourceType=role`);
-    expect(main().queryByRole('link', { name: 'Historial' })).not.toBeInTheDocument();
-
     await user.click(await main().findByRole('button', { name: new RegExp(`permisos.*${name}`, 'i') }));
     const panel = await screen.findByRole('region', { name: `Permisos del rol «${name}»` });
     await user.click(within(panel).getByRole('link', { name: 'Historial' }));
@@ -63,6 +64,16 @@ describe('enlaces al historial', () => {
     expect(list).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledWith({ resourceType: 'role', resourceId: roleId, limit: 20 }, expect.anything());
     expect(main().getByLabelText('Recurso (id)')).toHaveValue(roleId);
+  });
+
+  it.each([
+    ['tenant', TENANT, '/app'],
+    ['plataforma', PLATFORM, '/admin'],
+  ] as const)('%s: sin un rol abierto solo está «Ver auditoría», que abre el visor de todos los roles', async (_scope, session, base) => {
+    provide();
+    renderAppRoutes({ initialPath: `${base}/roles`, session });
+    expect(await main().findByRole('link', { name: 'Ver auditoría' })).toHaveAttribute('href', `${base}/auditoria?resourceType=role`);
+    expect(main().queryByRole('link', { name: 'Historial' })).not.toBeInTheDocument();
   });
 
   it('«Ver auditoría» no puede descartar permisos sin guardar: se oculta mientras se editan y vuelve al cerrar', async () => {
@@ -91,7 +102,7 @@ describe('enlaces al historial', () => {
     const { user } = renderAppRoutes({ initialPath: path, session });
     await user.click(await main().findByRole('button', { name }));
     await screen.findByRole('region', { name: /^Permisos del rol/ });
-    expect(main().getByRole('link', { name: 'Ver auditoría' })).toBeInTheDocument();
+    expect(main().getByRole('link', { name: 'Ver auditoría', hidden: false })).toBeInTheDocument();
   });
 
   it.each<[string, Session, string, string[]]>([

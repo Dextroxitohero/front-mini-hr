@@ -1,5 +1,4 @@
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, configure, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
@@ -23,6 +22,13 @@ import {
   createMockRbacApi,
   type MockRbacApiOptions,
 } from '../mocks';
+import { installSimulatedClock, setupUser } from './simulated-clock';
+
+// Como en `role-form-helpers.tsx`: con el equipo cargado estos tests superaban los 5 s. Que los controles sean accesibles se comprueba
+// una vez por control en «los controles son accesibles».
+configure({ defaultHidden: true });
+
+installSimulatedClock();
 
 const ADMIN_ROLE = MOCK_TENANT_ROLES[0]!;
 const SUPERVISOR_ROLE = MOCK_TENANT_ROLES[2]!;
@@ -66,7 +72,7 @@ function renderPage(api: RbacApi, session: Session = MOCK_SESSIONS.tenantAdmin) 
   const notifyError = jest.fn();
   const queryClient = createTestQueryClient({ notifyError });
   return {
-    user: userEvent.setup(),
+    user: setupUser(),
     notifyError,
     ...renderWithQueryClient(
       <SessionProvider initialSession={session}>
@@ -82,7 +88,7 @@ function renderPage(api: RbacApi, session: Session = MOCK_SESSIONS.tenantAdmin) 
   };
 }
 
-type User = ReturnType<typeof userEvent.setup>;
+type User = ReturnType<typeof setupUser>;
 
 async function openPanel(user: User, roleName: string, verb: 'Ver' | 'Editar' = 'Editar') {
   await user.click(await screen.findByRole('button', { name: `${verb} permisos del rol ${roleName}` }));
@@ -95,7 +101,8 @@ async function openMatrix(user: User, roleName: string, verb: 'Ver' | 'Editar' =
   return { panel, table };
 }
 
-const box = (container: HTMLElement, key: string) => within(container).getByRole('checkbox', { name: new RegExp(`\\(${key}\\)$`) });
+/** Por su etiqueta: buscar por rol calcula el nombre accesible de las 14 casillas en cada llamada. */
+const box = (container: HTMLElement, key: string) => within(container).getByLabelText(new RegExp(`\\(${key}\\)$`));
 const saveButton = (panel: HTMLElement) => within(panel).getByRole('button', { name: 'Guardar permisos' });
 const queryPanel = () => screen.queryByRole('region', { name: /^Permisos del rol/ });
 
@@ -156,11 +163,20 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: roleKeys.lists() });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: roleKeys.detail(PAYROLL_ROLE.id) });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: effectivePermissionsKey });
-      const row = screen.getByText('Nómina').closest('tr')!;
-      await waitFor(() => expect(within(row).getByRole('cell', { name: '2' })).toBeInTheDocument());
       expect(successSpy).toHaveBeenCalledWith('Permisos actualizados', 'Los permisos de «Nómina» se guardaron.');
       expect(notifyError).not.toHaveBeenCalled();
+    });
 
+    it('tras guardar, la lista y la matriz muestran lo guardado', async () => {
+      const { user } = renderPage(mockApi());
+      const { panel } = await openMatrix(user, 'Nómina');
+      await user.click(box(panel, 'roles:read'));
+      await user.click(box(panel, 'permissions:read'));
+      await user.click(saveButton(panel));
+
+      await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
+      const row = screen.getByText('Nómina').closest('tr')!;
+      await waitFor(() => expect(within(row).getByRole('cell', { name: '2' })).toBeInTheDocument());
       const reopened = await openMatrix(user, 'Nómina');
       expect(box(reopened.panel, 'roles:read')).toBeChecked();
     });
@@ -179,7 +195,7 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       expect(api.setRolePermissions).not.toHaveBeenCalled();
     });
 
-    it('«Historial» se oculta mientras hay cambios sin guardar y vuelve al deshacerlos o al reabrir', async () => {
+    it('«Historial» se oculta mientras hay cambios sin guardar y vuelve al deshacerlos', async () => {
       const { user } = renderPage(mockApi());
       const { panel } = await openMatrix(user, 'Nómina');
       const history = () => screen.queryByRole('link', { name: 'Historial' });
@@ -189,8 +205,15 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       expect(history()).not.toBeInTheDocument();
       await user.click(box(panel, 'roles:read'));
       expect(history()).toBeInTheDocument();
+    });
+
+    it('«Historial» vuelve al cancelar los cambios y reabrir', async () => {
+      const { user } = renderPage(mockApi());
+      const { panel } = await openMatrix(user, 'Nómina');
+      const history = () => screen.queryByRole('link', { name: 'Historial' });
 
       await user.click(box(panel, 'roles:read'));
+      expect(history()).not.toBeInTheDocument();
       await user.click(within(panel).getByRole('button', { name: 'Cancelar' }));
       await openMatrix(user, 'Nómina');
       expect(history()).toBeInTheDocument();
@@ -292,7 +315,8 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       expect((await api.getRole(PAYROLL_ROLE.id)).permissionKeys).toEqual(['employees:read', 'roles:read']);
     });
 
-    it('catálogo desactualizado: el servidor responde RBAC_UNKNOWN_PERMISSION, la clave queda marcada y se puede quitar', async () => {
+    /** Guarda con una clave que el servidor ya no reconoce y espera su rechazo. */
+    async function saveWithStaleCatalog() {
       // El catálogo en pantalla aún ofrece payroll:export; el servidor (mock real) ya no lo reconoce.
       const api = withPermissions(mockApi(), 'tenant', [...ACTOR_PERMISSIONS, 'payroll:export']);
       const current = await api.listPermissions();
@@ -307,8 +331,11 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       await user.click(box(panel, 'roles:read'));
       await user.click(box(panel, 'payroll:export'));
       await user.click(saveButton(panel));
+      return { api, user, notifyError, panel, alert: await within(panel).findByRole('alert') };
+    }
 
-      const alert = await within(panel).findByRole('alert');
+    it('catálogo desactualizado: el servidor responde RBAC_UNKNOWN_PERMISSION y la clave queda marcada', async () => {
+      const { notifyError, panel, alert } = await saveWithStaleCatalog();
       expect(alert).toHaveTextContent('Hay permisos que no existen en el catálogo.');
       expect(alert).toHaveTextContent('Folio de soporte:');
       const item = within(outsideList(panel)).getByRole('listitem');
@@ -317,10 +344,13 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       expect(saveButton(panel)).toBeDisabled();
       expect(saveButton(panel)).toHaveAccessibleDescription(BLOCKED);
       // El catálogo se refresca y la casilla obsoleta desaparece; el resto de cambios se conserva.
-      await waitFor(() => expect(within(panel).queryByRole('checkbox', { name: /payroll:export/ })).not.toBeInTheDocument());
+      await waitFor(() => expect(within(panel).queryByLabelText(/\(payroll:export\)$/)).not.toBeInTheDocument());
       expect(box(panel, 'roles:read')).toBeChecked();
       expect(notifyError).not.toHaveBeenCalled();
+    });
 
+    it('catálogo desactualizado: la clave rechazada se puede quitar y el resto se guarda', async () => {
+      const { api, user, panel } = await saveWithStaleCatalog();
       await user.click(removeButton(panel, 'payroll:export'));
       await user.click(saveButton(panel));
       await waitFor(() => expect(queryPanel()).not.toBeInTheDocument());
@@ -629,11 +659,61 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       await user.click(box(panel, 'roles:read'));
       await user.click(saveButton(panel));
       await user.click(screen.getByRole('button', { name: 'Cambiar de tenant' }));
-      await act(async () => settle());
+      // Con el reloj simulado, TanStack Query no avisa del resultado hasta que avanza.
+      await act(async () => {
+        settle();
+        await jest.advanceTimersByTimeAsync(0);
+      });
 
       expect(queryPanel()).not.toBeInTheDocument();
       expect(successSpy).not.toHaveBeenCalled();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
+  });
+});
+
+/** `hidden: false` no encuentra nada dentro de un `aria-hidden`; el resto del archivo consulta con `hidden: true` y no lo vería. */
+describe('los controles son accesibles', () => {
+  const STRICT = { hidden: false } as const;
+
+  it('abrir el panel, su matriz con cada casilla, el historial y los botones', async () => {
+    const { user } = renderPage(mockApi());
+    await user.click(await screen.findByRole('button', { name: 'Editar permisos del rol Nómina', ...STRICT }));
+    const panel = within(screen.getByRole('region', { name: 'Permisos del rol «Nómina»', ...STRICT }));
+    const table = await panel.findByRole('table', { name: 'Permisos del rol «Nómina» por recurso y acción', ...STRICT });
+    const boxes = within(table).getAllByRole('checkbox', STRICT);
+    expect(boxes).toHaveLength(14);
+    boxes.forEach((checkbox) => expect(checkbox).toHaveAccessibleName(/^.+ \([a-z-]+:[a-z]+\)$/));
+    expect(panel.getByRole('link', { name: 'Historial', ...STRICT })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Cancelar', ...STRICT })).toBeEnabled();
+    expect(panel.getByRole('button', { name: 'Guardar permisos', ...STRICT })).toBeInTheDocument();
+  });
+
+  it('en solo lectura: abrir y cerrar', async () => {
+    const { user } = renderPage(mockApi());
+    await user.click(await screen.findByRole('button', { name: 'Ver permisos del rol Administrador', ...STRICT }));
+    expect(screen.getByRole('button', { name: 'Cerrar', ...STRICT })).toBeEnabled();
+  });
+
+  it('los permisos fuera del catálogo y su botón', async () => {
+    const { user } = renderPage(mockApi({ roles: [{ ...PAYROLL_ROLE, permissionKeys: ['legacy:read'], permissionCount: 1 }] }));
+    const { panel } = await openMatrix(user, 'Nómina');
+    const list = within(panel).getByRole('list', { name: 'Permisos fuera del catálogo', ...STRICT });
+    expect(within(list).getByRole('button', { name: 'Quitar permiso fuera del catálogo legacy:read', ...STRICT })).toBeEnabled();
+  });
+
+  it('el error al guardar', async () => {
+    const { user } = renderPage(mockApi({ failures: { setRolePermissions: { status: 403, code: 'FORBIDDEN' } } }));
+    const { panel } = await openMatrix(user, 'Nómina');
+    await user.click(box(panel, 'roles:read'));
+    await user.click(saveButton(panel));
+    expect(await within(panel).findByRole('alert', STRICT)).toHaveTextContent('No se pudieron guardar los permisos');
+  });
+
+  it('el error al cargar y «Reintentar»', async () => {
+    const { user } = renderPage(mockApi({ failures: { getRole: { status: 500, code: 'INTERNAL_ERROR' } } }));
+    const panel = await openPanel(user, 'Nómina');
+    const alert = await within(panel).findByRole('alert', STRICT);
+    expect(within(alert).getByRole('button', { name: 'Reintentar', ...STRICT })).toBeEnabled();
   });
 });

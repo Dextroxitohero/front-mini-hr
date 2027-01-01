@@ -1,4 +1,4 @@
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
@@ -29,6 +29,10 @@ import {
   listMockMemberships,
   type MockRbacApiOptions,
 } from '../mocks';
+
+// Como `FAST` en `helpers.tsx` de auditoría: con el equipo cargado estos tests superaban los 5 s.
+// Que los controles sean accesibles se comprueba en «los controles son accesibles».
+configure({ defaultHidden: true });
 
 const PAYROLL_ROLE = MOCK_TENANT_ROLES[3]!;
 const ADMIN_MEMBERSHIP = 'mock-membership-admin';
@@ -116,22 +120,27 @@ beforeEach(() => {
 
 describe('Roles de una membresía (FE-05-004)', () => {
   describe('asignar', () => {
-    it('envía membershipId y roleId, invalida asignaciones y permisos efectivos, y muestra el rol', async () => {
+    it('envía membershipId y roleId, invalida asignaciones y permisos efectivos', async () => {
       const api = mockApi();
       const { user, queryClient, notifyError } = renderPanel(api);
       const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
       expect(await screen.findByText('Sin roles asignados')).toBeInTheDocument();
       await assignPayroll(user);
 
-      const list = await assignedList();
-      expect(within(list).getByText('Nómina')).toBeInTheDocument();
+      await assignedList();
       expect(api.createRoleAssignment).toHaveBeenCalledTimes(1);
       expect(api.createRoleAssignment).toHaveBeenCalledWith({ membershipId: NEW_MEMBERSHIP, roleId: PAYROLL_ROLE.id });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: roleAssignmentKeys.list({ membershipId: NEW_MEMBERSHIP }) });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: effectivePermissionsKey });
       await waitFor(() => expect(successSpy).toHaveBeenCalledWith('Rol asignado', `«Nómina» se asignó a ${LABEL}.`));
       expect(notifyError).not.toHaveBeenCalled();
-      expect(screen.getByRole('heading', { name: `Roles de ${LABEL}` })).toHaveFocus();
+    });
+
+    it('muestra el rol asignado, con el foco en el título, y deja de ofrecerlo', async () => {
+      const { user } = renderPanel(mockApi());
+      await assignPayroll(user);
+      expect(within(await assignedList()).getByText('Nómina')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('heading', { name: `Roles de ${LABEL}` })).toHaveFocus());
       // Ya asignado: deja de ofrecerse.
       expect(within(await roleSelect()).queryByRole('option', { name: 'Nómina' })).not.toBeInTheDocument();
     });
@@ -489,4 +498,20 @@ describe('Roles de una membresía (FE-05-004)', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
+});
+
+/** `hidden: false` no encuentra nada dentro de un `aria-hidden`; el resto del archivo consulta con `hidden: true` y no lo vería. */
+it('los controles son accesibles: asignar, lista de asignados, revocar y su diálogo', async () => {
+  const STRICT = { hidden: false } as const;
+  const { user } = renderPanel(mockApi());
+  await roleSelect();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Rol para asignar', ...STRICT }), 'Nómina');
+  await waitFor(() => expect(assignButton()).toBeEnabled());
+  await user.click(screen.getByRole('button', { name: 'Asignar rol', ...STRICT }));
+  await assignedList();
+  const list = within(screen.getByRole('list', { name: `Roles asignados a ${LABEL}`, ...STRICT }));
+  await user.click(list.getByRole('button', { name: 'Revocar rol Nómina', ...STRICT }));
+  const dialog = within(await screen.findByRole('alertdialog', STRICT));
+  expect(dialog.getByRole('button', { name: 'Revocar', ...STRICT })).toBeEnabled();
+  expect(dialog.getByRole('button', { name: 'Cancelar', ...STRICT })).toBeEnabled();
 });

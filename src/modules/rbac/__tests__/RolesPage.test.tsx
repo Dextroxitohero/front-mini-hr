@@ -180,21 +180,26 @@ describe('RolesPage', () => {
       const { user } = renderRolesPage(api);
 
       const table = await screen.findByRole('table');
-      expect(within(table).getAllByRole('row')).toHaveLength(21);
+      expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(21);
 
-      await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+      // Por su texto: buscar por rol calcula el nombre de los botones de las 20 filas. Abajo se busca por rol con una lista corta.
+      await user.click(screen.getByText('Cargar más'));
 
       expect(await screen.findByText('Rol 24')).toBeInTheDocument();
-      expect(within(table).getAllByRole('row')).toHaveLength(26);
+      expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(26);
       expect(api.listRoles).toHaveBeenLastCalledWith(
         { sort: 'name', cursor: 'mock-cursor:20', limit: 20 },
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
-      expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Cargar más')).not.toBeInTheDocument();
     });
 
     it('un error en la siguiente página conserva las filas y muestra folio', async () => {
-      const healthy = createMockRbacApi({ session: MOCK_SESSIONS.tenantAdmin, roles: manyRoles });
+      const healthy = mockApi();
+      jest.mocked(healthy.listRoles).mockResolvedValue({
+        items: manyRoles.slice(0, 2),
+        page: { limit: 20, nextCursor: 'mock-cursor:2', hasMore: true },
+      });
       const failing = createMockRbacApi({
         session: MOCK_SESSIONS.tenantAdmin,
         failures: { listRoles: { status: 502, code: 'UPSTREAM_ERROR', requestId: 'req-next-502' } },
@@ -211,7 +216,7 @@ describe('RolesPage', () => {
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('No pudimos cargar más roles');
       expect(alert).toHaveTextContent('req-next-502');
-      expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(21);
+      expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(3);
       expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
 
       await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));

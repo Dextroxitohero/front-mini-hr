@@ -1,9 +1,14 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useNavigate } from 'react-router';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
 import type { AuditEventListParams } from '..';
 import { ACTOR, LOG, build, findTable, loadMore, main, mockApi, mockBrowserTimeZone, pageOf, renderAudit, rows } from './helpers';
+
+// Como `FAST` en `helpers.tsx`: con el equipo cargado estos tests superaban los 5 s.
+// El aviso de filtros ignorados se comprueba aquí de forma estricta;
+// los controles, en `AuditLog.test.tsx`, y el diálogo, en `AuditExport.test.tsx`.
+configure({ defaultHidden: true });
 
 /** 23:00 del 15 de diciembre en México, la zona de la sesión; en UTC ya es 16. */
 const NOW = new Date('2026-12-16T05:00:00.000Z');
@@ -120,7 +125,7 @@ it.each<[string, Record<string, string>, string[], RegExp]>([
   await findTable();
   expect(view.list.mock.calls.map(([sent]) => sent)).toEqual([{ limit: 20 }]);
   const notice = screen.getByText(/Ignoramos los filtros/).closest('[role="status"]') as HTMLElement;
-  const items = within(notice).getAllByRole('listitem').map((item) => item.textContent);
+  const items = within(notice).getAllByRole('listitem', { hidden: false }).map((item) => item.textContent);
   expect(items.map((item) => item?.split(':')[0])).toEqual(labels);
   items.forEach((item) => expect(item).toMatch(reason));
   expect(await exported(view)).toEqual({});

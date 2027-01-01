@@ -1,5 +1,5 @@
 import { focusManager, onlineManager } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
@@ -7,6 +7,12 @@ import { MOCK_SESSIONS, SessionProvider } from '@/shared/auth';
 import { MembershipRolesPanel, RbacApiProvider, RolesPage, effectivePermissionsKey, type AuthorizationContext } from '..';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
 import { MOCK_TENANT_ROLES, createMockError, createMockRbacApi, deriveAuthorizationContext } from '../mocks';
+
+// Como `FAST` en `helpers.tsx` de auditoría: con el equipo cargado estos tests superaban los 5 s.
+// La carga, el error y «Reintentar» se comprueban aquí con `STRICT`;
+// el formulario, en «el formulario es accesible»; el resto, en los tests de cada pantalla.
+configure({ defaultHidden: true });
+const STRICT = { hidden: false } as const;
 
 const SESSION = MOCK_SESSIONS.tenantAdmin;
 const GRANTED = deriveAuthorizationContext(SESSION);
@@ -105,6 +111,7 @@ describe.each(SCREENS)('$name: estados de los permisos efectivos (FE-05-005-FIX2
     const ctx = setup();
     ctx.show(ui);
     expectLoading();
+    expect(screen.getByRole('status', STRICT)).toBeInTheDocument();
     expectNoAccess(ctx);
     await ctx.resolve(0, GRANTED);
     expect(await expectContent()).toBeInTheDocument();
@@ -160,9 +167,10 @@ describe.each(SCREENS)('$name: estados de los permisos efectivos (FE-05-005-FIX2
     await ctx.seedInvalidated();
     ctx.show(ui);
     await ctx.reject(0, createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-500' }));
-    const alert = await screen.findByRole('alert');
+    const alert = await screen.findByRole('alert', STRICT);
     expect(alert).toHaveTextContent(ERROR_TITLE);
     expect(alert).toHaveTextContent('req-500');
+    expect(within(alert).getByRole('button', { name: 'Reintentar', ...STRICT })).toBeEnabled();
     expect(screen.queryByText(NO_PERMISSION)).not.toBeInTheDocument();
     expectNoAccess(ctx);
   });
@@ -244,14 +252,9 @@ describe.each(SCREENS)('$name: «Reintentar» (FE-05-005-FIX3 L-4)', ({ name, ui
 });
 
 describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
-  /**
-   * Con `hidden`, las consultas por rol no calculan los estilos de toda la página: con el equipo cargado estos tests superaban los 5 s.
-   * Que estos controles sean accesibles se comprueba en «el formulario es accesible».
-   */
-  const FAST = { hidden: true } as const;
-  const button = (name: string) => screen.findByRole('button', { name, ...FAST });
-  const nameField = () => screen.findByRole('textbox', { name: /Nombre/, ...FAST });
-  const expectNoForm = () => expect(screen.queryByRole('textbox', FAST)).not.toBeInTheDocument();
+  const button = (name: string) => screen.findByRole('button', { name });
+  const nameField = () => screen.findByRole('textbox', { name: /Nombre/ });
+  const expectNoForm = () => expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
   async function openForm(opener: string) {
     const user = userEvent.setup();
@@ -272,7 +275,7 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
     ctx.show(<MemoryRouter><RolesPage /></MemoryRouter>);
     await ctx.resolve(0, GRANTED);
     // `hidden: false`: falla si algo de esto queda dentro de un `aria-hidden`.
-    const strict = (role: string, name: string | RegExp) => screen.getByRole(role, { name, hidden: false });
+    const strict = (role: string, name: string | RegExp) => screen.getByRole(role, { name, ...STRICT });
     await button('Editar rol Nómina');
     expect(strict('button', 'Editar rol Nómina')).toBeEnabled();
     await user.click(strict('button', 'Nuevo rol'));
@@ -319,16 +322,22 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
   }
 
   it.each(['Nuevo rol', 'Editar rol Nómina'])('pausa con invalidación en «%s»: deniega y al confirmar restaura el borrador', async (opener) => {
-    const { user, ctx } = await openForm(opener);
-    if (opener !== 'Nuevo rol') {
-      // Volver a pulsar «Editar» no reinicia el formulario ni debe perder su borrador.
-      await user.click(await button(opener));
-    }
+    const { ctx } = await openForm(opener);
     await pauseInvalidated(ctx);
     await ctx.resolve(1, GRANTED);
     expect(await nameField()).toHaveValue('Coordinación');
+  });
 
-    // Cancelar descarta el borrador.
+  it('volver a pulsar «Editar» no reinicia el formulario ni pierde el borrador en una pausa posterior', async () => {
+    const { user, ctx } = await openForm('Editar rol Nómina');
+    await user.click(await button('Editar rol Nómina'));
+    await pauseInvalidated(ctx);
+    await ctx.resolve(1, GRANTED);
+    expect(await nameField()).toHaveValue('Coordinación');
+  });
+
+  it.each(['Nuevo rol', 'Editar rol Nómina'])('cancelar en «%s» descarta el borrador', async (opener) => {
+    const { user } = await openForm(opener);
     await user.click(await button('Cancelar'));
     await user.click(await button('Nuevo rol'));
     expect(await nameField()).toHaveValue('');
@@ -338,7 +347,7 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
     const { ctx } = await openForm('Nuevo rol');
     await pauseInvalidated(ctx);
     await ctx.resolve(1, { ...GRANTED, permissions: ['roles:read'] });
-    expect(await screen.findByRole('table', FAST)).toBeInTheDocument();
+    expect(await screen.findByRole('table')).toBeInTheDocument();
     expectNoForm();
   });
 });
@@ -348,9 +357,9 @@ it('RolesPage: elegir otra membresía durante la recarga que sigue a una asignac
   const ctx = setup();
   ctx.show(<MemoryRouter><RolesPage /></MemoryRouter>);
   await ctx.resolve(0, GRANTED);
-  const memberships = await screen.findByRole('combobox', { name: 'Membresía' });
+  const memberships = await screen.findByLabelText('Membresía');
   await user.selectOptions(memberships, 'Nora Gil');
-  await user.selectOptions(await screen.findByRole('combobox', { name: 'Rol para asignar' }), MOCK_TENANT_ROLES[3]!.name);
+  await user.selectOptions(await screen.findByLabelText('Rol para asignar'), MOCK_TENANT_ROLES[3]!.name);
   const assign = screen.getByRole('button', { name: 'Asignar rol' });
   await waitFor(() => expect(assign).toBeEnabled());
   await user.click(assign);

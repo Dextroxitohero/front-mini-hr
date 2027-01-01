@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi, type RenderAppRoutesOptions } from '@/app/__tests__/render-app-routes';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
 import { createTestQueryClient } from '@/shared/api/query/testing';
@@ -29,6 +29,11 @@ import {
   unauthenticated,
   unavailable,
 } from './helpers';
+
+// Como `FAST` en `helpers.tsx`: con el equipo cargado estos tests superaban los 5 s.
+// El diálogo y el error se comprueban en «son accesibles»;
+// «Exportar CSV», en `AuditLog.test.tsx`.
+configure({ defaultHidden: true });
 
 const CSV = 'occurredAt,actorType\r\n2026-12-15T00:00:00.000Z,user\r\n';
 const BLOB_URL = 'blob:http://localhost/auditoria';
@@ -170,9 +175,9 @@ describe('con permiso', () => {
     mockBrowserTimeZone('America/Mexico_City');
     const { user, exportEvents } = setup(`${LOG}?actorId=${ACTOR}&outcome=succeeded&from=2026-12-01&to=2026-12-10`);
     await main().findByRole('button', { name: 'Exportar CSV' });
-    await user.clear(main().getByLabelText('Actor (id)'));
-    await user.type(main().getByLabelText('Actor (id)'), 'otro-actor');
-    await user.selectOptions(main().getByLabelText('Resultado'), 'Denegado');
+    // Sin teclear: cada pulsación vuelve a pintar la página.
+    fireEvent.change(main().getByLabelText('Actor (id)'), { target: { value: 'otro-actor' } });
+    fireEvent.change(main().getByLabelText('Resultado'), { target: { value: 'denied' } });
     await user.click(exportButton());
     expect(await dialog()).toHaveAccessibleDescription(/Se aplican 4 filtros/);
     await user.click(screen.getByRole('button', { name: 'Exportar' }));
@@ -225,7 +230,13 @@ describe('con permiso', () => {
     await waitFor(() => expect(opened).not.toBeInTheDocument());
     expect(exportEvents).toHaveBeenCalledTimes(1);
     expect(downloads).toHaveLength(1);
+  });
 
+  it('al terminar se puede volver a exportar', async () => {
+    const { user } = setup();
+    await confirmExport(user);
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     await confirmExport(user);
     await waitFor(() => expect(downloads).toHaveLength(2));
   });
@@ -255,11 +266,31 @@ describe('con permiso', () => {
     expect(await findTable()).toHaveTextContent(ACTOR);
     // Un fallo no deja evento en la bitácora: no hay nada que recargar.
     expect(api.listEvents).toHaveBeenCalledTimes(1);
+  });
 
-    // Volver a exportar quita el error.
+  it('volver a exportar quita el error', async () => {
+    const { user, exportEvents } = setup();
+    exportEvents.mockRejectedValueOnce(failure('req-500'));
+    await confirmExport(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('req-500');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
     await confirmExport(user);
     await waitFor(() => expect(downloads).toHaveLength(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('el diálogo, sus botones y el error son accesibles', async () => {
+    // `hidden: false` no encuentra nada dentro de un `aria-hidden`.
+    const STRICT = { hidden: false } as const;
+    const { user, exportEvents } = setup();
+    exportEvents.mockRejectedValueOnce(failure('req-500'));
+    await openDialog(user);
+    const opened = within(screen.getByRole('alertdialog', STRICT));
+    expect(opened.getByRole('button', { name: 'Cancelar', ...STRICT })).toBeEnabled();
+    await user.click(opened.getByRole('button', { name: 'Exportar', ...STRICT }));
+    const error = await screen.findByRole('group', { name: 'Error de la exportación', ...STRICT });
+    expect(within(error).getByRole('alert', STRICT)).toHaveTextContent('req-500');
   });
 
   it('el error deja de mostrarse al cambiar los filtros', async () => {

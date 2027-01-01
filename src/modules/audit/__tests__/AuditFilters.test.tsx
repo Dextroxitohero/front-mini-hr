@@ -71,27 +71,20 @@ describe('filtros y URL', () => {
     expect(apply()).toHaveFocus();
   });
 
-  it('las listas se eligen por su etiqueta, no por el código, y aplican el código', async () => {
+  it.each([
+    ['Tipo de recurso', 'Asignación de rol', '?resourceType=role-assignment'],
+    ['Acción', 'Cambio de permisos de rol', '?action=role.permissions.update'],
+    ['Resultado', 'Denegado', '?outcome=denied'],
+  ])('«%s» se elige por su etiqueta, no por el código, y aplica el código', async (filter, label, search) => {
     const { user, location } = renderAudit(mockApi([EVENT]).api);
     await findTable();
-    const choices = [
-      ['Tipo de recurso', 'Asignación de rol'],
-      ['Acción', 'Cambio de permisos de rol'],
-      ['Resultado', 'Denegado'],
-    ] as const;
-    for (const [filter, label] of choices) {
-      const select = main().getByLabelText<HTMLSelectElement>(filter);
-      // Ninguna opción, tampoco las que no se eligen aquí, muestra su código.
-      expect([...select.options].filter((option) => option.text === option.value)).toEqual([]);
-      await user.selectOptions(select, within(select).getByText(label));
-      expect(select).toHaveDisplayValue(label);
-    }
+    const select = main().getByLabelText<HTMLSelectElement>(filter);
+    // Ninguna opción, tampoco las que no se eligen aquí, muestra su código.
+    expect([...select.options].filter((option) => option.text === option.value)).toEqual([]);
+    await user.selectOptions(select, within(select).getByText(label));
+    expect(select).toHaveDisplayValue(label);
     await user.click(apply());
-    expect(Object.fromEntries(new URLSearchParams(location.current?.search))).toEqual({
-      resourceType: 'role-assignment',
-      action: 'role.permissions.update',
-      outcome: 'denied',
-    });
+    expect(location.current?.search).toBe(search);
   });
 
   it('«Limpiar filtros» los quita todos, con el foco en el formulario', async () => {
@@ -105,14 +98,19 @@ describe('filtros y URL', () => {
     await waitFor(() => expect(list).toHaveBeenLastCalledWith({ limit: 20 }, expect.anything()));
   });
 
-  it('aplicar sin cambios no vuelve a navegar; lo escrito sin aplicar se puede limpiar', async () => {
-    const { api, list } = mockApi([EVENT]);
-    const { user, location } = renderAudit(api, `${LOG}?outcome=succeeded`);
+  it('aplicar sin cambios no vuelve a navegar', async () => {
+    const { user, location } = renderAudit(mockApi([EVENT]).api, `${LOG}?outcome=succeeded`);
     await findTable();
     const before = location.current;
     await user.click(apply());
     expect(location.current).toBe(before);
-    await user.type(main().getByLabelText('Recurso (id)'), 'x');
+  });
+
+  it('lo escrito sin aplicar se puede limpiar', async () => {
+    const { api, list } = mockApi([EVENT]);
+    const { user } = renderAudit(api, `${LOG}?outcome=succeeded`);
+    await findTable();
+    fireEvent.change(main().getByLabelText('Recurso (id)'), { target: { value: 'x' } });
     await user.click(main().getByRole('button', { name: 'Limpiar filtros' }));
     expect(main().getByLabelText('Recurso (id)')).toHaveValue('');
     await waitFor(() => expect(list).toHaveBeenLastCalledWith({ limit: 20 }, expect.anything()));
