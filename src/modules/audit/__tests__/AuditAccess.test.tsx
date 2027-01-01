@@ -1,8 +1,9 @@
-import { act, configure, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { focusManager } from '@tanstack/react-query';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import type { AuthorizationContext } from '@/modules/rbac';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
+import { installSimulatedClock } from '@/modules/rbac/__tests__/simulated-clock';
 import { shouldRetryQuery } from '@/shared/api/query';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
@@ -28,10 +29,8 @@ import {
   unauthenticated,
 } from './helpers';
 
-// Como `FAST` en `helpers.tsx`: con el equipo cargado estos tests superaban los 5 s.
-// Los enlaces del menú y de vuelta se comprueban aquí de forma estricta; los de la lista, en
-// `AuditLog.test.tsx`.
-configure({ defaultHidden: true });
+
+installSimulatedClock();
 
 const { superadmin: SUPERADMIN, employee: EMPLOYEE } = MOCK_SESSIONS;
 const ADMIN_LOG = '/admin/auditoria';
@@ -59,7 +58,7 @@ describe.each([
   it('con el permiso: el menú lleva a la lista, y la lista al detalle', async () => {
     grant(read);
     const { user, location } = renderAudit(mockApi([event], session).api, log.replace('/auditoria', ''), { session });
-    await user.click(await menu().findByRole('link', { name: 'Auditoría', hidden: false }));
+    await user.click(await menu().findByRole('link', { name: 'Auditoría' }));
     expect(location.current?.pathname).toBe(log);
     await user.click(within(await findTable()).getByRole('link'));
     expect(location.current?.pathname).toBe(`${log}/evt-1`);
@@ -71,7 +70,7 @@ describe.each([
     const { user, location } = renderAudit(mockApi([event], session).api, `${log}/evt-1`, { session });
     expect(await main().findByText('Id del evento')).toBeInTheDocument();
     expect(menu().getByRole('link', { name: 'Auditoría' })).toHaveAttribute('aria-current', 'page');
-    await user.click(main().getByRole('link', { name: 'Volver a auditoría', hidden: false }));
+    await user.click(main().getByRole('link', { name: 'Volver a auditoría' }));
     expect(location.current?.pathname).toBe(log);
     expect(await findTable()).toBeInTheDocument();
   });

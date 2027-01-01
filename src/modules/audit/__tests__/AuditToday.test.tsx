@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
+import { installSimulatedClock } from '@/modules/rbac/__tests__/simulated-clock';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
 import { LOG, findTable, main, mockApi, mockBrowserTimeZone, renderAudit } from './helpers';
 
@@ -7,17 +8,23 @@ import { LOG, findTable, main, mockApi, mockBrowserTimeZone, renderAudit } from 
 const BEFORE_MIDNIGHT = new Date('2026-12-16T05:58:00.000Z');
 const AFTER_MIDNIGHT = new Date('2026-12-16T06:00:30.000Z');
 
+installSimulatedClock({ now: BEFORE_MIDNIGHT });
 beforeEach(() => {
-  // Antes que el reloj: los temporizadores simulados sustituyen `Intl.DateTimeFormat` y dejarían la zona sin efecto.
   mockBrowserTimeZone('America/Mexico_City');
-  // El reloj avanza también en tiempo real: lo necesitan `userEvent` y las esperas.
-  jest.useFakeTimers({ now: BEFORE_MIDNIGHT, advanceTimers: true });
   provideRbacApi((session) => createMockRbacApi({ session }));
 });
-afterEach(() => jest.useRealTimers());
 
 const from = () => main().getByLabelText('Desde');
 const apply = () => main().getByRole('button', { name: 'Aplicar filtros' });
+
+it('sin fechas, o con «Hasta», el cambio de día no vuelve a pedir la lista', async () => {
+  const { api, list } = mockApi();
+  renderAudit(api, `${LOG}?from=2026-12-10&to=2026-12-15`);
+  await findTable();
+  act(() => void jest.advanceTimersByTime(180_000));
+  expect(screen.getByText('Periodo: del 10 dic 2026 al 15 dic 2026.')).toBeInTheDocument();
+  expect(list).toHaveBeenCalledTimes(1);
+});
 
 it('tras la medianoche se acepta «Desde» = hoy, aunque la página no se haya enterado aún del cambio', async () => {
   const { api, list } = mockApi();
@@ -107,13 +114,4 @@ it.each([
   await waitFor(() => expect(list).toHaveBeenLastCalledWith({ limit: 20 }, expect.anything()));
   await findTable();
   expect(expected()).toHaveFocus();
-});
-
-it('sin fechas, o con «Hasta», el cambio de día no vuelve a pedir la lista', async () => {
-  const { api, list } = mockApi();
-  renderAudit(api, `${LOG}?from=2026-12-10&to=2026-12-15`);
-  await findTable();
-  act(() => void jest.advanceTimersByTime(180_000));
-  expect(screen.getByText('Periodo: del 10 dic 2026 al 15 dic 2026.')).toBeInTheDocument();
-  expect(list).toHaveBeenCalledTimes(1);
 });

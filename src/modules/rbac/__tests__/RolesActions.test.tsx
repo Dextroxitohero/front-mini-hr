@@ -1,4 +1,4 @@
-import { act, configure, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
@@ -17,10 +17,6 @@ import {
 } from '..';
 import { MOCK_TENANT_ROLES, createMockRbacApi, type MockRbacApiOptions } from '../mocks';
 import { installSimulatedClock, setupUser } from './simulated-clock';
-
-// Como en `role-form-helpers.tsx`: con el equipo cargado estos tests superaban los 5 s. Que los controles sean accesibles se comprueba
-// una vez por control en «los controles son accesibles».
-configure({ defaultHidden: true });
 
 installSimulatedClock();
 
@@ -384,28 +380,5 @@ describe('useUpdateRole (punto de extensión de FE-05-002)', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: roleKeys.lists() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: roleKeys.detail(PAYROLL_ROLE.id) });
-  });
-});
-
-/** `hidden: false` no encuentra nada dentro de un `aria-hidden`; el resto del archivo consulta con `hidden: true` y no lo vería. */
-describe('los controles son accesibles', () => {
-  const STRICT = { hidden: false } as const;
-
-  it('la tabla y las acciones de una fila', async () => {
-    renderPage(mockApi());
-    await findRow('Nómina');
-    const table = within(screen.getByRole('table', STRICT));
-    expect(table.getByRole('button', { name: 'Editar rol Nómina', ...STRICT })).toBeEnabled();
-    expect(table.getByRole('button', { name: 'Eliminar rol Nómina', ...STRICT })).toBeEnabled();
-  });
-
-  it('el diálogo de eliminar, sus botones y el error, con la página de nuevo accesible al cerrarlo', async () => {
-    const { user } = renderPage(mockApi());
-    await openDeleteDialog(user, 'Supervisor de sede');
-    const dialog = within(screen.getByRole('alertdialog', STRICT));
-    expect(dialog.getByRole('button', { name: 'Cancelar', ...STRICT })).toBeEnabled();
-    await user.click(dialog.getByRole('button', { name: 'Eliminar', ...STRICT }));
-    expect(await screen.findByRole('alert', STRICT)).toHaveTextContent('No se pudo eliminar «Supervisor de sede»');
-    expect(screen.getByRole('table', STRICT)).toBeInTheDocument();
   });
 });

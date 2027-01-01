@@ -1,16 +1,17 @@
 import { configure, fireEvent, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
 import { RbacApiProvider, RolesPage, type AuthorizationContext, type RbacApi } from '..';
 import { MOCK_OTHER_TENANT_ID, MOCK_TENANT_ID, createMockRbacApi, type MockRbacApiOptions } from '../mocks';
+import { installSimulatedClock, setupUser } from './simulated-clock';
 
 /**
  * Las consultas por rol no calculan los estilos de toda la página: son varias veces más rápidas, y con el equipo cargado estos tests
  * superaban los 5 s. Solo afecta a los archivos que importan este.
  */
 configure({ defaultHidden: true });
+installSimulatedClock();
 
 export function mockApi(options: Partial<MockRbacApiOptions> = {}) {
   const api = createMockRbacApi({ session: MOCK_SESSIONS.tenantAdmin, ...options });
@@ -48,7 +49,7 @@ export function renderPage(api: RbacApi, session: Session = MOCK_SESSIONS.tenant
   const notifyError = jest.fn();
   const queryClient = createTestQueryClient({ notifyError });
   return {
-    user: userEvent.setup(),
+    user: setupUser(),
     notifyError,
     ...renderWithQueryClient(
       <SessionProvider initialSession={session}>
@@ -64,12 +65,12 @@ export function renderPage(api: RbacApi, session: Session = MOCK_SESSIONS.tenant
   };
 }
 
-export async function openCreate(user: ReturnType<typeof userEvent.setup>) {
+export async function openCreate(user: ReturnType<typeof setupUser>) {
   await user.click(await screen.findByRole('button', { name: 'Nuevo rol' }));
   return screen.getByRole('region', { name: 'Nuevo rol' });
 }
 
-export async function openEdit(user: ReturnType<typeof userEvent.setup>, roleName: string) {
+export async function openEdit(user: ReturnType<typeof setupUser>, roleName: string) {
   await user.click(await screen.findByRole('button', { name: `Editar rol ${roleName}` }));
   return screen.getByRole('region', { name: `Editar rol «${roleName}»` });
 }

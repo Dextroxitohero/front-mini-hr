@@ -1,6 +1,7 @@
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
+import { installSimulatedClock } from '@/modules/rbac/__tests__/simulated-clock';
 import {
   ACTOR,
   EVENT,
@@ -14,6 +15,7 @@ import {
 
 // Como `FAST` en `helpers.tsx`: con el equipo cargado estos tests superaban los 5 s.
 configure({ defaultHidden: true });
+installSimulatedClock();
 
 beforeEach(() => {
   provideRbacApi((session) => createMockRbacApi({ session }));

@@ -1,5 +1,4 @@
-import { act, configure, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
@@ -29,10 +28,10 @@ import {
   listMockMemberships,
   type MockRbacApiOptions,
 } from '../mocks';
+import { installSimulatedClock, settle, setupUser } from './simulated-clock';
 
-// Como `FAST` en `helpers.tsx` de auditoría: con el equipo cargado estos tests superaban los 5 s.
-// Que los controles sean accesibles se comprueba en «los controles son accesibles».
-configure({ defaultHidden: true });
+
+installSimulatedClock();
 
 const PAYROLL_ROLE = MOCK_TENANT_ROLES[3]!;
 const ADMIN_MEMBERSHIP = 'mock-membership-admin';
@@ -75,7 +74,7 @@ function renderUi(ui: React.ReactNode, api: RbacApi, memberships?: { id: string;
   const notifyError = jest.fn();
   const queryClient = createTestQueryClient({ notifyError });
   return {
-    user: userEvent.setup(),
+    user: setupUser(),
     notifyError,
     ...renderWithQueryClient(
       <SessionProvider initialSession={MOCK_SESSIONS.tenantAdmin}>
@@ -92,7 +91,7 @@ function renderUi(ui: React.ReactNode, api: RbacApi, memberships?: { id: string;
 const renderPanel = (api: RbacApi, membershipId = NEW_MEMBERSHIP) =>
   renderUi(<MembershipRolesPanel membershipId={membershipId} membershipLabel={LABEL} />, api);
 
-type User = ReturnType<typeof userEvent.setup>;
+type User = ReturnType<typeof setupUser>;
 
 const roleSelect = () => screen.findByRole('combobox', { name: 'Rol para asignar' });
 const assignButton = () => screen.getByRole('button', { name: 'Asignar rol' });
@@ -167,6 +166,7 @@ describe('Roles de una membresía (FE-05-004)', () => {
       expect(await screen.findByText(hint)).toBeInTheDocument();
       expect(assignButton()).toBeDisabled();
       expect(assignButton()).toHaveAccessibleDescription(hint);
+      expect(screen.getAllByRole('status').map((status) => status.textContent)).toContain(hint);
       fireEvent.submit(screen.getByRole('form'));
       expect(api.createRoleAssignment).not.toHaveBeenCalled();
     });
@@ -336,7 +336,7 @@ describe('Roles de una membresía (FE-05-004)', () => {
 
       await dialogClosed();
       await waitFor(() => expect(revokeAdminButton()).toHaveFocus());
-      await act(async () => finishRefresh({ items: [] }));
+      await settle(() => finishRefresh({ items: [] }));
 
       await waitFor(() => expect(screen.getByRole('heading', { name: `Roles de ${LABEL}` })).toHaveFocus());
       expect(screen.queryByRole('button', { name: 'Revocar rol Administrador' })).not.toBeInTheDocument();
@@ -386,7 +386,7 @@ describe('Roles de una membresía (FE-05-004)', () => {
     it('cargando', async () => {
       renderPanel(mockApi({ latencyMs: 20 }));
       expect(screen.getByRole('status')).toHaveTextContent('Cargando permisos…');
-      expect(await screen.findByText('Cargando roles asignados…')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Cargando roles asignados…'));
       expect(await screen.findByText('Sin roles asignados')).toBeInTheDocument();
     });
 
@@ -461,18 +461,18 @@ describe('Roles de una membresía (FE-05-004)', () => {
   describe('aislamiento de sesión con una petición en vuelo', () => {
     it.each(['éxito', 'error'])('asignar (%s) se ignora si cambia la identidad', async (outcome) => {
       const api = mockApi();
-      let settle = () => {};
+      let finish = () => {};
       jest.mocked(api.createRoleAssignment).mockImplementation(
         () =>
           new Promise((resolve, reject) => {
-            settle = () =>
+            finish = () =>
               outcome === 'éxito' ? resolve(MOCK_ROLE_ASSIGNMENTS[0]!) : reject(createMockError({ status: 409, code: 'CONFLICT' }));
           }),
       );
       const { user } = renderPanel(api);
       await assignPayroll(user);
       await user.click(screen.getByRole('button', { name: 'Cambiar de tenant' }));
-      await act(async () => settle());
+      await settle(() => finish());
 
       expect(await roleSelect()).toHaveValue('');
       expect(successSpy).not.toHaveBeenCalled();
@@ -492,26 +492,10 @@ describe('Roles de una membresía (FE-05-004)', () => {
       const dialog = await openRevoke(user, 'Administrador');
       await user.click(within(dialog).getByRole('button', { name: 'Revocar' }));
       fireEvent.click(screen.getByText('Cambiar de tenant'));
-      await act(async () => reject());
+      await settle(() => reject());
 
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
-});
-
-/** `hidden: false` no encuentra nada dentro de un `aria-hidden`; el resto del archivo consulta con `hidden: true` y no lo vería. */
-it('los controles son accesibles: asignar, lista de asignados, revocar y su diálogo', async () => {
-  const STRICT = { hidden: false } as const;
-  const { user } = renderPanel(mockApi());
-  await roleSelect();
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Rol para asignar', ...STRICT }), 'Nómina');
-  await waitFor(() => expect(assignButton()).toBeEnabled());
-  await user.click(screen.getByRole('button', { name: 'Asignar rol', ...STRICT }));
-  await assignedList();
-  const list = within(screen.getByRole('list', { name: `Roles asignados a ${LABEL}`, ...STRICT }));
-  await user.click(list.getByRole('button', { name: 'Revocar rol Nómina', ...STRICT }));
-  const dialog = within(await screen.findByRole('alertdialog', STRICT));
-  expect(dialog.getByRole('button', { name: 'Revocar', ...STRICT })).toBeEnabled();
-  expect(dialog.getByRole('button', { name: 'Cancelar', ...STRICT })).toBeEnabled();
 });

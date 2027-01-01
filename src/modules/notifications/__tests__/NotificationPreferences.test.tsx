@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderAppRoutes } from '@/app/__tests__/render-app-routes';
+import { installSimulatedClock, settle, setupUser } from '@/modules/rbac/__tests__/simulated-clock';
 import { createMockError } from '@/modules/rbac/mocks';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
@@ -9,6 +10,8 @@ import type { NotificationPreference, NotificationPreferenceList, NotificationsA
 import * as gate from '../context/mock-availability';
 import { changedPreferences, preferenceId } from '../hooks/preference-changes';
 import { createMockNotificationsApi } from '../mocks';
+
+installSimulatedClock();
 
 const SESSION = MOCK_SESSIONS.employee;
 const PATH = '/me/notificaciones';
@@ -26,7 +29,7 @@ function mockApi(preferences: NotificationPreference[] = [OTP, INVITATION, WELCO
 
 function renderPage(api: NotificationsApi, options: Parameters<typeof renderAppRoutes>[0] = {}) {
   jest.spyOn(gate as { AVAILABLE_MOCK_NOTIFICATIONS_API: () => NotificationsApi }, 'AVAILABLE_MOCK_NOTIFICATIONS_API').mockReturnValue(api);
-  return renderAppRoutes({ session: SESSION, initialPath: PATH, ...options });
+  return { ...renderAppRoutes({ session: SESSION, initialPath: PATH, ...options }), user: setupUser() };
 }
 
 function deferred<T>() {
@@ -49,12 +52,6 @@ function lastingClient() {
   });
   return client;
 }
-/** Resuelve una respuesta tardía y espera a que se pinte: TanStack Query avisa a React en una macrotarea posterior. */
-const settle = (respond: () => void) =>
-  act(async () => {
-    respond();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
 const preferenceQueries = (client: QueryClient) => client.getQueryCache().findAll({ queryKey: ['notification-preferences'] });
 const refetchAll = (client: QueryClient) => act(() => client.invalidateQueries({ queryKey: ['notification-preferences'] }));
 
@@ -157,7 +154,7 @@ describe('guardar', () => {
     fireEvent.submit(form);
     const elsewhere = screen.getByRole('link', { name: 'Mis preferencias' });
     act(() => elsewhere.focus());
-    await act(async () => pending.resolve({ items: [OTP, { ...INVITATION, allowed: false }, WELCOME] }));
+    await settle(() => pending.resolve({ items: [OTP, { ...INVITATION, allowed: false }, WELCOME] }));
     await waitFor(() => expect(saveButton()).toHaveTextContent('Guardar preferencias'));
     expect(put).toHaveBeenCalledTimes(1);
     expect(elsewhere).toHaveFocus();
@@ -308,7 +305,7 @@ describe('carga', () => {
     get.mockReturnValueOnce(first.promise);
     const { user } = renderPage(api);
     expect(await screen.findByText('Cargando tus preferencias…')).toBeInTheDocument();
-    await act(async () => first.reject(createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-get' })));
+    await settle(() => first.reject(createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-get' })));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('No pudimos cargar tus preferencias');
     expect(alert).toHaveTextContent('req-get');
@@ -367,7 +364,7 @@ describe('identidad', () => {
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => expect(preferenceQueries(queryClient)).toHaveLength(1));
-    await act(async () => next.resolve({ items: [INVITATION] }));
+    await settle(() => next.resolve({ items: [INVITATION] }));
     expect(await loaded()).toBeChecked();
     expect(saveButton()).toBeDisabled();
     queryClient.clear();
@@ -384,7 +381,7 @@ describe('identidad', () => {
     await user.click(saveButton());
     act(() => auth.signIn(OTHER));
     expect(await loaded()).toBeChecked();
-    await act(async () => pending.resolve({ items: [{ ...INVITATION, allowed: false }] }));
+    await settle(() => pending.resolve({ items: [{ ...INVITATION, allowed: false }] }));
     expect(success).not.toHaveBeenCalled();
     expect(toggle('Invitación')).toBeChecked();
     expect(preferenceQueries(queryClient)).toHaveLength(1);

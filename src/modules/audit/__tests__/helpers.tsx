@@ -2,6 +2,7 @@ import { focusManager, type QueryClient } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import { renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { createMockError } from '@/modules/rbac/mocks';
+import { setupUser } from '@/modules/rbac/__tests__/simulated-clock';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS } from '@/shared/auth';
 import type { AuditApi, AuditEvent } from '..';
@@ -44,7 +45,7 @@ export function mockApi(events?: AuditEvent[], session: Parameters<typeof create
 /** Rutas reales de la app con el adaptador de auditoría sustituido. */
 export function renderAudit(api: AuditApi, path = LOG, options: Omit<Parameters<typeof renderAppRoutes>[0], 'initialPath'> = {}) {
   jest.spyOn(gate as { AVAILABLE_MOCK_AUDIT_API: () => AuditApi }, 'AVAILABLE_MOCK_AUDIT_API').mockReturnValue(api);
-  return renderAppRoutes({ session: SESSION, ...options, initialPath: path });
+  return { ...renderAppRoutes({ session: SESSION, ...options, initialPath: path }), user: setupUser() };
 }
 
 /** Vuelve a la pestaña: TanStack Query revalida. */

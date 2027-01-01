@@ -1,31 +1,26 @@
-import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useNavigate } from 'react-router';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
+import { installSimulatedClock, settle } from '@/modules/rbac/__tests__/simulated-clock';
 import type { AuditEventListParams } from '..';
 import { ACTOR, LOG, build, findTable, loadMore, main, mockApi, mockBrowserTimeZone, pageOf, renderAudit, rows } from './helpers';
 
-// Como `FAST` en `helpers.tsx`: con el equipo cargado estos tests superaban los 5 s.
-// El aviso de filtros ignorados se comprueba aquí de forma estricta;
-// los controles, en `AuditLog.test.tsx`, y el diálogo, en `AuditExport.test.tsx`.
-configure({ defaultHidden: true });
 
 /** 23:00 del 15 de diciembre en México, la zona de la sesión; en UTC ya es 16. */
 const NOW = new Date('2026-12-16T05:00:00.000Z');
 const TODAY_END = '2026-12-16T06:00:00.000Z';
 const { createObjectURL, revokeObjectURL } = URL;
 
+installSimulatedClock({ now: NOW });
 beforeEach(() => {
-  // Antes que el reloj, como en `AuditToday.test.tsx`.
   mockBrowserTimeZone('America/Mexico_City');
-  jest.useFakeTimers({ now: NOW, advanceTimers: true });
   provideRbacApi((session) => createMockRbacApi({ session }));
   // Descarga, que jsdom no implementa.
   Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
   jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 });
 afterEach(() => {
-  jest.useRealTimers();
   Object.assign(URL, { createObjectURL, revokeObjectURL });
 });
 const cursorOf = (params: object) => `cursor:${JSON.stringify({ ...params, limit: 20 })}`;
@@ -43,7 +38,7 @@ function setup(search = '') {
     return null;
   }
   const view = renderAudit(api, `${LOG}${search}`, { extra: <Navigation /> });
-  return { ...view, list, exportEvents, go: (delta: number) => act(async () => void navigate(delta)) };
+  return { ...view, list, exportEvents, go: (delta: number) => settle(() => navigate(delta)) };
 }
 type View = ReturnType<typeof setup>;
 
@@ -76,7 +71,7 @@ const VALID: [title: string, name: string, label: string, value: string, params:
 describe.each(VALID)('solo %s', (_title, name, label, value, params) => {
   const search = `?${new URLSearchParams({ [name]: value })}`;
 
-  it('desde el formulario: URL, petición sin el cursor anterior, y «Cargar más» con el de la lista nueva', async () => {
+  it('desde el formulario: URL y petición, sin el cursor de la lista anterior', async () => {
     const view = setup();
     await findTable();
     await view.user.click(loadMore());
@@ -89,10 +84,19 @@ describe.each(VALID)('solo %s', (_title, name, label, value, params) => {
     await waitFor(() => expect(lastList(view)).toEqual({ ...params, limit: 20 }));
     expect(view.location.current?.search).toBe(search);
     await waitFor(async () => expect(rows(await findTable())).toHaveLength(2));
+    expect(view.list).toHaveBeenCalledTimes(3);
+  });
 
+  it('«Cargar más» después de aplicarlo: con el cursor de la lista nueva', async () => {
+    const view = setup();
+    await findTable();
+    fill(label, value);
+    await apply(view);
+    await waitFor(() => expect(lastList(view)).toEqual({ ...params, limit: 20 }));
+    await findTable();
     await view.user.click(loadMore());
     await waitFor(() => expect(lastList(view)).toEqual({ ...params, limit: 20, cursor: cursorOf(params) }));
-    expect(view.list).toHaveBeenCalledTimes(4);
+    expect(view.list).toHaveBeenCalledTimes(3);
   });
 
   it('desde la dirección: se muestra en su campo, y la lista y la exportación piden lo mismo', async () => {
@@ -125,7 +129,7 @@ it.each<[string, Record<string, string>, string[], RegExp]>([
   await findTable();
   expect(view.list.mock.calls.map(([sent]) => sent)).toEqual([{ limit: 20 }]);
   const notice = screen.getByText(/Ignoramos los filtros/).closest('[role="status"]') as HTMLElement;
-  const items = within(notice).getAllByRole('listitem', { hidden: false }).map((item) => item.textContent);
+  const items = within(notice).getAllByRole('listitem').map((item) => item.textContent);
   expect(items.map((item) => item?.split(':')[0])).toEqual(labels);
   items.forEach((item) => expect(item).toMatch(reason));
   expect(await exported(view)).toEqual({});
@@ -148,32 +152,39 @@ it.each<[string, Record<string, string>, string, RegExp]>([
   expect(view.list).toHaveBeenCalledTimes(1);
 });
 
-it('«Atrás» y «Adelante» restauran el formulario, la petición (sin cursor) y lo que se exporta', async () => {
-  const view = setup();
-  await findTable();
-  fill('Resultado', 'denied');
-  await apply(view);
-  await findTable();
-  await view.user.click(loadMore());
-  await screen.findByText('1 evento nuevo. 3 en total.');
-  fill('Actor (id)', ACTOR);
-  await apply(view);
-  await waitFor(() => expect(lastList(view)).toEqual({ actorId: ACTOR, outcome: 'denied', limit: 20 }));
-
-  const expectFilters = async (search: string, actor: string, outcome: string, params: object) => {
+describe('«Atrás» y «Adelante»', () => {
+  async function expectFilters(view: View, search: string, actor: string, outcome: string, params: object) {
     expect(view.location.current?.search).toBe(search);
     expect(field('Actor (id)')).toHaveValue(actor);
     expect(field('Resultado')).toHaveValue(outcome);
     await waitFor(() => expect(lastList(view)).toEqual({ ...params, limit: 20 }));
     await waitFor(async () => expect(rows(await findTable())).toHaveLength(2));
-  };
-  await view.go(-1);
-  await expectFilters('?outcome=denied', '', 'denied', { outcome: 'denied' });
-  await view.go(-1);
-  await expectFilters('', '', '', {});
-  await view.go(1);
-  await expectFilters('?outcome=denied', '', 'denied', { outcome: 'denied' });
-  expect(await exported(view)).toEqual({ outcome: 'denied' });
+  }
+
+  it('«Atrás» restaura el formulario y la petición, sin el cursor de «Cargar más»', async () => {
+    const view = setup('?outcome=denied');
+    await findTable();
+    await view.user.click(loadMore());
+    await screen.findByText('1 evento nuevo. 3 en total.');
+    fill('Actor (id)', ACTOR);
+    await apply(view);
+    await waitFor(() => expect(lastList(view)).toEqual({ actorId: ACTOR, outcome: 'denied', limit: 20 }));
+    await view.go(-1);
+    await expectFilters(view, '?outcome=denied', '', 'denied', { outcome: 'denied' });
+  });
+
+  it('hasta quitar todos los filtros, y «Adelante» los devuelve también a la exportación', async () => {
+    const view = setup();
+    await findTable();
+    fill('Resultado', 'denied');
+    await apply(view);
+    await waitFor(() => expect(lastList(view)).toEqual({ outcome: 'denied', limit: 20 }));
+    await view.go(-1);
+    await expectFilters(view, '', '', '', {});
+    await view.go(1);
+    await expectFilters(view, '?outcome=denied', '', 'denied', { outcome: 'denied' });
+    expect(await exported(view)).toEqual({ outcome: 'denied' });
+  });
 });
 
 it('al cambiar los filtros con «Atrás», el foco que estaba en una fila pasa al contenedor de la lista', async () => {

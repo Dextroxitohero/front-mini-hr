@@ -1,18 +1,14 @@
 import { focusManager, onlineManager } from '@tanstack/react-query';
-import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider } from '@/shared/auth';
 import { MembershipRolesPanel, RbacApiProvider, RolesPage, effectivePermissionsKey, type AuthorizationContext } from '..';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
 import { MOCK_TENANT_ROLES, createMockError, createMockRbacApi, deriveAuthorizationContext } from '../mocks';
+import { installSimulatedClock, settle, setupUser } from './simulated-clock';
 
-// Como `FAST` en `helpers.tsx` de auditoría: con el equipo cargado estos tests superaban los 5 s.
-// La carga, el error y «Reintentar» se comprueban aquí con `STRICT`;
-// el formulario, en «el formulario es accesible»; el resto, en los tests de cada pantalla.
-configure({ defaultHidden: true });
-const STRICT = { hidden: false } as const;
+installSimulatedClock();
 
 const SESSION = MOCK_SESSIONS.tenantAdmin;
 const GRANTED = deriveAuthorizationContext(SESSION);
@@ -26,8 +22,8 @@ const MEMBERSHIPS = [
 ];
 
 /** Cada petición de permisos queda pendiente hasta que la prueba la resuelve. */
-function setup() {
-  const api = createMockRbacApi({ session: SESSION });
+function setup(roles?: typeof MOCK_TENANT_ROLES) {
+  const api = createMockRbacApi({ session: SESSION, ...(roles && { roles }) });
   const pending: { resolve: (value: AuthorizationContext) => void; reject: (reason: unknown) => void }[] = [];
   const load = jest
     .spyOn(api, 'getEffectivePermissions')
@@ -57,8 +53,8 @@ function setup() {
     load,
     queryClient,
     show,
-    resolve: (index: number, value: unknown) => act(async () => pending[index]!.resolve(value as AuthorizationContext)),
-    reject: (index: number, reason: unknown) => act(async () => pending[index]!.reject(reason)),
+    resolve: (index: number, value: unknown) => settle(() => pending[index]!.resolve(value as AuthorizationContext)),
+    reject: (index: number, reason: unknown) => settle(() => pending[index]!.reject(reason)),
     /** Deja en caché una respuesta que concede todo, ya invalidada. */
     seedInvalidated: async () => {
       const probe = show(null);
@@ -111,7 +107,6 @@ describe.each(SCREENS)('$name: estados de los permisos efectivos (FE-05-005-FIX2
     const ctx = setup();
     ctx.show(ui);
     expectLoading();
-    expect(screen.getByRole('status', STRICT)).toBeInTheDocument();
     expectNoAccess(ctx);
     await ctx.resolve(0, GRANTED);
     expect(await expectContent()).toBeInTheDocument();
@@ -155,7 +150,7 @@ describe.each(SCREENS)('$name: estados de los permisos efectivos (FE-05-005-FIX2
     expect(screen.queryByText(NO_PERMISSION)).not.toBeInTheDocument();
     expectNoAccess(ctx);
 
-    await userEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await setupUser().click(within(alert).getByRole('button', { name: 'Reintentar' }));
     expect(ctx.load).toHaveBeenCalledTimes(2);
     expectNoAccess(ctx);
     await ctx.resolve(1, GRANTED);
@@ -167,10 +162,10 @@ describe.each(SCREENS)('$name: estados de los permisos efectivos (FE-05-005-FIX2
     await ctx.seedInvalidated();
     ctx.show(ui);
     await ctx.reject(0, createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-500' }));
-    const alert = await screen.findByRole('alert', STRICT);
+    const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(ERROR_TITLE);
     expect(alert).toHaveTextContent('req-500');
-    expect(within(alert).getByRole('button', { name: 'Reintentar', ...STRICT })).toBeEnabled();
+    expect(within(alert).getByRole('button', { name: 'Reintentar' })).toBeEnabled();
     expect(screen.queryByText(NO_PERMISSION)).not.toBeInTheDocument();
     expectNoAccess(ctx);
   });
@@ -208,7 +203,7 @@ describe.each(SCREENS)('$name: «Reintentar» (FE-05-005-FIX3 L-4)', ({ name, ui
     ['con respuesta anterior', true, (ctx) => fails(ctx, 0)],
     ['con respuesta mal formada', false, (ctx) => ctx.resolve(0, null)],
   ])('%s: muestra la carga, no duplica la petición y no pierde el foco', async (_label, seeded, breakIt) => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const ctx = setup();
     if (seeded) {
       await ctx.seedInvalidated();
@@ -257,8 +252,9 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
   const expectNoForm = () => expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 
   async function openForm(opener: string) {
-    const user = userEvent.setup();
-    const ctx = setup();
+    const user = setupUser();
+    // Un solo rol: la tabla no importa aquí, y pintarla tres veces es lo que más tarda.
+    const ctx = setup([MOCK_TENANT_ROLES[3]!]);
     ctx.show(<MemoryRouter><RolesPage /></MemoryRouter>);
     await ctx.resolve(0, GRANTED);
     await user.click(await button(opener));
@@ -270,12 +266,12 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
   }
 
   it('el formulario es accesible', async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const ctx = setup();
     ctx.show(<MemoryRouter><RolesPage /></MemoryRouter>);
     await ctx.resolve(0, GRANTED);
     // `hidden: false`: falla si algo de esto queda dentro de un `aria-hidden`.
-    const strict = (role: string, name: string | RegExp) => screen.getByRole(role, { name, ...STRICT });
+    const strict = (role: string, name: string | RegExp) => screen.getByRole(role, { name, hidden: false });
     await button('Editar rol Nómina');
     expect(strict('button', 'Editar rol Nómina')).toBeEnabled();
     await user.click(strict('button', 'Nuevo rol'));
@@ -297,7 +293,7 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
     const state = () => ctx.queryClient.getQueryCache().find({ queryKey: effectivePermissionsKey, exact: false })?.state;
     await waitFor(() => expect(state()?.fetchStatus).toBe('paused'));
     expect(state()?.isInvalidated).toBe(false);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    await settle(() => undefined, 5);
     expect(screen.queryByText(LOADING)).not.toBeInTheDocument();
     expect(field).toBeInTheDocument();
     expect(field).toHaveValue('Coordinación');
@@ -353,7 +349,7 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
 });
 
 it('RolesPage: elegir otra membresía durante la recarga que sigue a una asignación muestra carga, no «No tienes permiso»', async () => {
-  const user = userEvent.setup();
+  const user = setupUser();
   const ctx = setup();
   ctx.show(<MemoryRouter><RolesPage /></MemoryRouter>);
   await ctx.resolve(0, GRANTED);

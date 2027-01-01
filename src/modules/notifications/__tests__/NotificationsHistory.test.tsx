@@ -1,13 +1,16 @@
 import { focusManager, type QueryClient } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
+import { installSimulatedClock, settle, setupUser } from '@/modules/rbac/__tests__/simulated-clock';
 import { shouldRetryQuery } from '@/shared/api/query';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
 import type { NotificationMessage, NotificationsApi } from '..';
 import * as gate from '../context/mock-availability';
 import { createMockNotificationsApi } from '../mocks';
+
+installSimulatedClock();
 
 const SESSION = MOCK_SESSIONS.tenantAdmin;
 const HISTORY = '/app/notificaciones/historial';
@@ -44,10 +47,21 @@ function mockApi(messages?: NotificationMessage[]) {
   return { api, list: jest.spyOn(api, 'listMessages'), get: jest.spyOn(api, 'getMessage') };
 }
 
+/** Tres páginas de dos filas: pintar las 20 reales es lo que más tarda. Las reales, con el cursor del mock, en el primer test de «paginación». */
+function mockShortPages() {
+  const mocked = mockApi();
+  const all = build(6);
+  mocked.list.mockImplementation(async ({ cursor } = {}) => {
+    const start = Number(cursor ?? 0);
+    return pageOf(all.slice(start, start + 2), start < 4 ? String(start + 2) : null);
+  });
+  return mocked;
+}
+
 /** Rutas reales de la app con los adaptadores de rbac y de notificaciones sustituidos. */
 function renderRoute(api: NotificationsApi, path = HISTORY, options: Omit<Parameters<typeof renderAppRoutes>[0], 'initialPath'> = {}) {
   jest.spyOn(gate as { AVAILABLE_MOCK_NOTIFICATIONS_API: () => NotificationsApi }, 'AVAILABLE_MOCK_NOTIFICATIONS_API').mockReturnValue(api);
-  return renderAppRoutes({ session: SESSION, ...options, initialPath: path });
+  return { ...renderAppRoutes({ session: SESSION, ...options, initialPath: path }), user: setupUser() };
 }
 
 beforeEach(() => {
@@ -142,7 +156,7 @@ describe('lista', () => {
     list.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
     renderRoute(api);
     expect(await screen.findByText('Cargando historial de mensajes…')).toBeInTheDocument();
-    await act(async () => respond(pageOf([])));
+    await settle(() => respond(pageOf([])));
     expect(await screen.findByText('No hay mensajes')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -177,7 +191,7 @@ describe('lista', () => {
     list.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
     await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('Actualizando el historial…')).toBeInTheDocument();
-    await act(async () => respond(pageOf([MESSAGE])));
+    await settle(() => respond(pageOf([MESSAGE])));
     await waitFor(() => expect(screen.queryByText('Actualizando el historial…')).not.toBeInTheDocument());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -202,10 +216,18 @@ describe('filtros y URL', () => {
         expect.anything(),
       ),
     );
+  });
 
+  it('quitar un filtro conserva los demás', async () => {
+    const { user, location } = renderRoute(mockApi().api, `${HISTORY}?status=failed&channel=email&eventType=password-recovery`);
+    await findTable();
     await user.selectOptions(main().getByLabelText('Estado'), 'Todos los estados');
     expect(location.current?.search).toBe('?channel=email&eventType=password-recovery');
+  });
 
+  it('«Limpiar filtros» los quita todos y lleva el foco al grupo', async () => {
+    const { user, location } = renderRoute(mockApi().api, `${HISTORY}?channel=email&eventType=password-recovery`);
+    await findTable();
     await user.click(main().getByRole('button', { name: 'Limpiar filtros' }));
     expect(location.current?.search).toBe('');
     expect(main().getByRole('group', { name: 'Filtros' })).toHaveFocus();
@@ -287,13 +309,13 @@ describe('paginación', () => {
     await user.click(loadMore());
     const status = main().getByLabelText('Estado');
     act(() => status.focus());
-    await act(async () => respond(pageOf([{ ...MESSAGE, id: 'msg-2' }])));
+    await settle(() => respond(pageOf([{ ...MESSAGE, id: 'msg-2' }])));
     await waitFor(() => expect(announcement()).toHaveTextContent('1 mensaje nuevo. 2 en total.'));
     expect(status).toHaveFocus();
   });
 
   it('si falla la página siguiente conserva las filas; dos clics en «Reintentar» lanzan una petición', async () => {
-    const { api, list } = mockApi(build(25));
+    const { api, list } = mockShortPages();
     const { user } = renderRoute(api);
     const table = await findTable();
     list.mockRejectedValueOnce(failure('req-pagina'));
@@ -301,26 +323,29 @@ describe('paginación', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('No pudimos cargar más mensajes');
     expect(alert).toHaveTextContent('req-pagina');
-    expect(rows(table)).toHaveLength(20);
+    expect(rows(table)).toHaveLength(2);
 
     let respond!: (page: Page) => void;
     list.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
     const button = within(alert).getByRole('button', { name: 'Reintentar' });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // En el mismo lote: el segundo clic llega antes de que el botón desaparezca.
+    act(() => {
+      button.click();
+      button.click();
+    });
     expect(await screen.findByText('Cargando más mensajes…')).toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(3);
-    await act(async () => respond(pageOf([{ ...MESSAGE, id: 'msg-nuevo' }])));
-    await waitFor(() => expect(rows(table)).toHaveLength(21));
+    await settle(() => respond(pageOf([{ ...MESSAGE, id: 'msg-nuevo' }])));
+    await waitFor(() => expect(rows(table)).toHaveLength(3));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('el anuncio se borra al recargar', async () => {
-    const { api, list } = mockApi(build(25));
+    const { api, list } = mockShortPages();
     const { user } = renderRoute(api);
     await findTable();
     await user.click(loadMore());
-    await waitFor(() => expect(announcement()).toHaveTextContent('25 en total'));
+    await waitFor(() => expect(announcement()).toHaveTextContent('4 en total'));
     list.mockReturnValueOnce(new Promise(() => undefined));
     refocusWindow();
     await waitFor(() => expect(announcement()).toBeEmptyDOMElement());
@@ -334,11 +359,11 @@ describe('pérdida de acceso con mensajes cargados', () => {
     ['FORBIDDEN con otro status', createMockError({ status: 400, code: 'FORBIDDEN' }), DENIED],
     ['401', createMockError({ status: 401, code: 'UNAUTHENTICATED' }), 'Tu sesión no es válida'],
   ])('%s a mitad de la paginación: borra páginas y anuncio, y un 500 posterior no los devuelve', async (_label, error, text) => {
-    const { api, list } = mockApi(build(45));
+    const { api, list } = mockShortPages();
     const { user, queryClient } = renderRoute(api);
     const table = await findTable();
     await user.click(loadMore());
-    await waitFor(() => expect(rows(table)).toHaveLength(40));
+    await waitFor(() => expect(rows(table)).toHaveLength(4));
     expect(cached(queryClient)).toContain(RECIPIENT);
 
     list.mockRejectedValueOnce(error);
@@ -354,16 +379,16 @@ describe('pérdida de acceso con mensajes cargados', () => {
 
     // Solo una respuesta correcta los devuelve, sin el anuncio anterior.
     refocusWindow();
-    expect(rows(await findTable())).toHaveLength(20);
+    expect(rows(await findTable())).toHaveLength(2);
     expect(screen.queryByText(/en total/)).not.toBeInTheDocument();
   });
 
   it('403 al recargar: borra las páginas y el anuncio', async () => {
-    const { api, list } = mockApi(build(25));
+    const { api, list } = mockShortPages();
     const { user, queryClient } = renderRoute(api);
     await findTable();
     await user.click(loadMore());
-    await waitFor(() => expect(announcement()).toHaveTextContent('25 en total'));
+    await waitFor(() => expect(announcement()).toHaveTextContent('4 en total'));
     list.mockRejectedValueOnce(forbidden());
     refocusWindow();
     expect(await screen.findByRole('alert')).toHaveTextContent(DENIED);

@@ -42,7 +42,7 @@ describe('Formulario de rol de tenant (FE-05-002): edición', () => {
 
       await user.click(within(form).getByRole('button', { name: 'Guardar cambios' }));
 
-      expect(screen.queryByRole('region', { name: /Editar rol/ })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('region', { name: /Editar rol/ })).not.toBeInTheDocument());
       expect(api.updateRole).not.toHaveBeenCalled();
     });
 

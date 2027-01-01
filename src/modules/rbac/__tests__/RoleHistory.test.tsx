@@ -1,18 +1,20 @@
-import { configure, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { useNavigate } from 'react-router';
 import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { EVENT, findTable, forbidden, mockApi, renderAudit, rows, unauthenticated, unavailable } from '@/modules/audit/__tests__/helpers';
 import { MOCK_SESSIONS, type Session } from '@/shared/auth';
 import { roleHistoryPath } from '..';
 import { createMockRbacApi, deriveAuthorizationContext } from '../mocks';
+import { installSimulatedClock, setupUser } from './simulated-clock';
 
-// Como `FAST` en `helpers.tsx` de auditoría: con el equipo cargado estos tests superaban los 5 s.
-// «Ver auditoría» se comprueba aquí de forma estricta; «Historial», en `RolePermissions.test.tsx`.
-configure({ defaultHidden: true });
+
+installSimulatedClock();
 
 const { tenantAdmin: TENANT, superadmin: PLATFORM } = MOCK_SESSIONS;
 const OLD_PATH = '/app/roles/auditoria';
 const HISTORY = '/app/auditoria?resourceType=role';
+
+const renderRoles = (options: Parameters<typeof renderAppRoutes>[0]) => ({ ...renderAppRoutes(options), user: setupUser() });
 
 /** Sin `permissions`, los del mock. */
 function provide(permissions?: string[]) {
@@ -76,20 +78,23 @@ describe('enlaces al historial', () => {
     expect(main().queryByRole('link', { name: 'Historial' })).not.toBeInTheDocument();
   });
 
-  it('«Ver auditoría» no puede descartar permisos sin guardar: se oculta mientras se editan y vuelve al cerrar', async () => {
+  it('«Ver auditoría» no puede descartar permisos sin guardar: se oculta mientras se editan', async () => {
     provide();
-    const { user, location } = renderAppRoutes({ initialPath: '/app/roles', session: TENANT });
-    const link = () => main().queryByRole('link', { name: 'Ver auditoría' });
+    const { user } = renderRoles({ initialPath: '/app/roles', session: TENANT });
     await user.click(await main().findByRole('button', { name: /permisos.*Nómina/i }));
     const panel = await screen.findByRole('region', { name: 'Permisos del rol «Nómina»' });
     await user.click((await within(panel).findAllByRole('checkbox')).find((box) => !(box as HTMLInputElement).disabled)!);
     expect(within(panel).getByRole('button', { name: 'Guardar permisos' })).toBeEnabled();
-    expect(link()).not.toBeInTheDocument();
     expect(main().queryByRole('link')).not.toBeInTheDocument();
+  });
 
-    await user.click(within(panel).getByRole('button', { name: 'Cancelar' }));
-    expect(link()).toBeInTheDocument();
-    await user.click(link()!);
+  it('«Ver auditoría» vuelve al cerrar la edición, y abre el visor', async () => {
+    provide();
+    const { user, location } = renderRoles({ initialPath: '/app/roles', session: TENANT });
+    await user.click(await main().findByRole('button', { name: /permisos.*Nómina/i }));
+    const panel = await screen.findByRole('region', { name: 'Permisos del rol «Nómina»' });
+    await user.click(await within(panel).findByRole('button', { name: 'Cancelar' }));
+    await user.click(main().getByRole('link', { name: 'Ver auditoría' }));
     expect(location.current?.pathname).toBe('/app/auditoria');
   });
 
@@ -99,10 +104,10 @@ describe('enlaces al historial', () => {
     ['en plataforma', PLATFORM, '/admin/roles', /permisos.*SuperAdmin/i, undefined],
   ])('en solo lectura (%s) «Ver auditoría» sigue disponible', async (_label, session, path, name, permissions) => {
     provide(permissions);
-    const { user } = renderAppRoutes({ initialPath: path, session });
+    const { user } = renderRoles({ initialPath: path, session });
     await user.click(await main().findByRole('button', { name }));
     await screen.findByRole('region', { name: /^Permisos del rol/ });
-    expect(main().getByRole('link', { name: 'Ver auditoría', hidden: false })).toBeInTheDocument();
+    expect(main().getByRole('link', { name: 'Ver auditoría' })).toBeInTheDocument();
   });
 
   it.each<[string, Session, string, string[]]>([
@@ -110,7 +115,7 @@ describe('enlaces al historial', () => {
     ['plataforma', PLATFORM, '/admin/roles', ['platform-roles:read', 'platform-permissions:read', 'audit:read']],
   ])('%s: sin el permiso de lectura de su ámbito no aparecen', async (_scope, session, path, permissions) => {
     provide(permissions);
-    const { user } = renderAppRoutes({ initialPath: path, session });
+    const { user } = renderRoles({ initialPath: path, session });
     await user.click((await main().findAllByRole('button', { name: /permisos/i }))[0]!);
     await screen.findByRole('region', { name: /^Permisos del rol/ });
     expect(main().queryByRole('link')).not.toBeInTheDocument();

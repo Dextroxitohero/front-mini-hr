@@ -3,12 +3,15 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { effectivePermissionsKey } from '@/modules/rbac';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
+import { installSimulatedClock, settle, setupUser } from '@/modules/rbac/__tests__/simulated-clock';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
 import { notify } from '@/shared/ui/toast';
 import type { NotificationMessage, NotificationsApi } from '..';
 import * as gate from '../context/mock-availability';
 import { createMockNotificationsApi } from '../mocks';
+
+installSimulatedClock();
 
 const SESSION = MOCK_SESSIONS.tenantAdmin;
 const HISTORY = '/app/notificaciones/historial';
@@ -48,7 +51,7 @@ function mockApi(messages?: NotificationMessage[]) {
 
 function renderRoute(api: NotificationsApi, path: string, options: Omit<Parameters<typeof renderAppRoutes>[0], 'initialPath'> = {}) {
   jest.spyOn(gate as { AVAILABLE_MOCK_NOTIFICATIONS_API: () => NotificationsApi }, 'AVAILABLE_MOCK_NOTIFICATIONS_API').mockReturnValue(api);
-  return renderAppRoutes({ session: SESSION, ...options, initialPath: path });
+  return { ...renderAppRoutes({ session: SESSION, ...options, initialPath: path }), user: setupUser() };
 }
 
 /** Permisos efectivos de la sesión, modificables durante la prueba. */
@@ -137,7 +140,17 @@ describe('filtros rápidos', () => {
       expect((await rows()).map((row) => within(row).getAllByRole('cell').at(-1)!.textContent)).toEqual(statuses),
     );
     expect(list).toHaveBeenLastCalledWith({ ...params, limit: 20 }, expect.anything());
+  });
 
+  it.each([
+    ['Pendientes', 'queued'],
+    ['Enviados', 'sent-delivered'],
+    ['Fallidos', 'failed'],
+    ['Reintentables', 'failed-retryable'],
+  ])('%s: pulsarlo otra vez lo quita', async (name, value) => {
+    const { user, location } = renderRoute(mockApi([FAILED]).api, `${HISTORY}?status=${value}`);
+    await main().findByRole('group', { name: 'Filtros rápidos' });
+    expect(quick(name)).toHaveAttribute('aria-pressed', 'true');
     await user.click(quick(name));
     expect(location.current?.search).toBe('');
     expect(quick(name)).toHaveAttribute('aria-pressed', 'false');
@@ -260,11 +273,7 @@ describe('reintentar', () => {
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     await confirmRetry(user);
     await waitFor(() => expect(status()).toHaveTextContent('En cola'));
-    // TanStack Query avisa a React en una macrotarea posterior: sin esperarla se comprobaría antes de pintar la respuesta tardía.
-    await act(async () => {
-      stale.resolve(FAILED);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await settle(() => stale.resolve(FAILED), 20);
     expect(status()).toHaveTextContent('En cola');
   });
 
@@ -276,14 +285,14 @@ describe('reintentar', () => {
     const { user } = renderRoute(api, DETAIL);
     const button = (await openDialog(user)).getByRole('button', { name: 'Reintentar' });
     // En el mismo lote: el segundo clic llega antes de que React deshabilite el botón.
-    await act(async () => {
+    await settle(() => {
       button.click();
       button.click();
     });
     fireEvent.click(button);
     expect(retry).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Reintentar', hidden: true })).toBeDisabled();
-    await act(async () => pending.resolve(QUEUED));
+    await settle(() => pending.resolve(QUEUED));
     await waitFor(() => expect(status()).toHaveTextContent('En cola'));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(success).toHaveBeenCalledTimes(1);
@@ -300,7 +309,7 @@ describe('reintentar', () => {
     fireEvent.click(within((await rows())[0]!).getByRole('link', { hidden: true }));
     await main().findByText('Intentos');
     expect(retryButton()).toBeDisabled();
-    await act(async () => pending.resolve(QUEUED));
+    await settle(() => pending.resolve(QUEUED));
     await waitFor(() => expect(status()).toHaveTextContent('En cola'));
     queryClient.clear();
   });
@@ -348,7 +357,7 @@ describe('reintentar', () => {
     retry.mockRejectedValueOnce(createMockError({ status: 403, code: 'FORBIDDEN' }));
     await confirmRetry(user);
     await waitFor(() => expect(getEffectivePermissions).toHaveBeenCalledTimes(2));
-    await act(async () => reloaded.resolve());
+    await settle(() => reloaded.resolve());
     expect(await main().findByText(RECIPIENT)).toBeInTheDocument();
     expect(permissions).toContain('notifications:retry');
     expect(screen.getByText('No tienes permiso para reintentar este mensaje.')).toBeInTheDocument();
@@ -422,7 +431,7 @@ describe('limpieza de la caché', () => {
     await setPermissions(queryClient, ['notifications:retry']);
     expect(await screen.findByText(DENIED)).toBeInTheDocument();
     expect(messageQueries(queryClient)).toHaveLength(0);
-    await act(async () => pending.resolve(QUEUED));
+    await settle(() => pending.resolve(QUEUED));
     expect(messageQueries(queryClient)).toHaveLength(0);
     queryClient.clear();
   });

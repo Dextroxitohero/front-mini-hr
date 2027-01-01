@@ -1,4 +1,4 @@
-import { act, configure, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { createQueryWrapper, createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
@@ -22,11 +22,7 @@ import {
   createMockRbacApi,
   type MockRbacApiOptions,
 } from '../mocks';
-import { installSimulatedClock, setupUser } from './simulated-clock';
-
-// Como en `role-form-helpers.tsx`: con el equipo cargado estos tests superaban los 5 s. Que los controles sean accesibles se comprueba
-// una vez por control en «los controles son accesibles».
-configure({ defaultHidden: true });
+import { installSimulatedClock, settle, setupUser } from './simulated-clock';
 
 installSimulatedClock();
 
@@ -611,7 +607,7 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
     it('403 al leer: acceso restringido', async () => {
       const { user } = renderPage(mockApi({ failures: { listPermissions: { status: 403, code: 'FORBIDDEN' } } }));
       const panel = await openPanel(user, 'Nómina');
-      expect(await within(panel).findByText('No tienes permiso para ver los permisos de este rol.')).toBeInTheDocument();
+      expect(await within(panel).findByRole('alert')).toHaveTextContent('No tienes permiso para ver los permisos de este rol.');
     });
 
     it('detalle sin permissionKeys (respuesta no conforme): error genérico, nunca una matriz vacía editable', async () => {
@@ -647,11 +643,11 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
 
     it.each(['éxito', 'error'])('un guardado en vuelo (%s) se ignora si cambia la identidad', async (outcome) => {
       const api = mockApi();
-      let settle = () => {};
+      let finish = () => {};
       jest.mocked(api.setRolePermissions).mockImplementation(
         () =>
           new Promise((resolve, reject) => {
-            settle = () => (outcome === 'éxito' ? resolve(PAYROLL_ROLE) : reject(createMockError({ status: 403, code: 'FORBIDDEN' })));
+            finish = () => (outcome === 'éxito' ? resolve(PAYROLL_ROLE) : reject(createMockError({ status: 403, code: 'FORBIDDEN' })));
           }),
       );
       const { user } = renderPage(api);
@@ -659,61 +655,11 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       await user.click(box(panel, 'roles:read'));
       await user.click(saveButton(panel));
       await user.click(screen.getByRole('button', { name: 'Cambiar de tenant' }));
-      // Con el reloj simulado, TanStack Query no avisa del resultado hasta que avanza.
-      await act(async () => {
-        settle();
-        await jest.advanceTimersByTimeAsync(0);
-      });
+      await settle(() => finish());
 
       expect(queryPanel()).not.toBeInTheDocument();
       expect(successSpy).not.toHaveBeenCalled();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
-  });
-});
-
-/** `hidden: false` no encuentra nada dentro de un `aria-hidden`; el resto del archivo consulta con `hidden: true` y no lo vería. */
-describe('los controles son accesibles', () => {
-  const STRICT = { hidden: false } as const;
-
-  it('abrir el panel, su matriz con cada casilla, el historial y los botones', async () => {
-    const { user } = renderPage(mockApi());
-    await user.click(await screen.findByRole('button', { name: 'Editar permisos del rol Nómina', ...STRICT }));
-    const panel = within(screen.getByRole('region', { name: 'Permisos del rol «Nómina»', ...STRICT }));
-    const table = await panel.findByRole('table', { name: 'Permisos del rol «Nómina» por recurso y acción', ...STRICT });
-    const boxes = within(table).getAllByRole('checkbox', STRICT);
-    expect(boxes).toHaveLength(14);
-    boxes.forEach((checkbox) => expect(checkbox).toHaveAccessibleName(/^.+ \([a-z-]+:[a-z]+\)$/));
-    expect(panel.getByRole('link', { name: 'Historial', ...STRICT })).toBeInTheDocument();
-    expect(panel.getByRole('button', { name: 'Cancelar', ...STRICT })).toBeEnabled();
-    expect(panel.getByRole('button', { name: 'Guardar permisos', ...STRICT })).toBeInTheDocument();
-  });
-
-  it('en solo lectura: abrir y cerrar', async () => {
-    const { user } = renderPage(mockApi());
-    await user.click(await screen.findByRole('button', { name: 'Ver permisos del rol Administrador', ...STRICT }));
-    expect(screen.getByRole('button', { name: 'Cerrar', ...STRICT })).toBeEnabled();
-  });
-
-  it('los permisos fuera del catálogo y su botón', async () => {
-    const { user } = renderPage(mockApi({ roles: [{ ...PAYROLL_ROLE, permissionKeys: ['legacy:read'], permissionCount: 1 }] }));
-    const { panel } = await openMatrix(user, 'Nómina');
-    const list = within(panel).getByRole('list', { name: 'Permisos fuera del catálogo', ...STRICT });
-    expect(within(list).getByRole('button', { name: 'Quitar permiso fuera del catálogo legacy:read', ...STRICT })).toBeEnabled();
-  });
-
-  it('el error al guardar', async () => {
-    const { user } = renderPage(mockApi({ failures: { setRolePermissions: { status: 403, code: 'FORBIDDEN' } } }));
-    const { panel } = await openMatrix(user, 'Nómina');
-    await user.click(box(panel, 'roles:read'));
-    await user.click(saveButton(panel));
-    expect(await within(panel).findByRole('alert', STRICT)).toHaveTextContent('No se pudieron guardar los permisos');
-  });
-
-  it('el error al cargar y «Reintentar»', async () => {
-    const { user } = renderPage(mockApi({ failures: { getRole: { status: 500, code: 'INTERNAL_ERROR' } } }));
-    const panel = await openPanel(user, 'Nómina');
-    const alert = await within(panel).findByRole('alert', STRICT);
-    expect(within(alert).getByRole('button', { name: 'Reintentar', ...STRICT })).toBeEnabled();
   });
 });

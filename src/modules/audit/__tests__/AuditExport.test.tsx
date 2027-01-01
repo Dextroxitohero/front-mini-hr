@@ -1,13 +1,15 @@
 import { onlineManager } from '@tanstack/react-query';
-import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi, type RenderAppRoutesOptions } from '@/app/__tests__/render-app-routes';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
+import { installSimulatedClock, settle } from '@/modules/rbac/__tests__/simulated-clock';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
 import { notify } from '@/shared/ui/toast';
 import { useNavigate } from 'react-router';
 import type { AuditApi } from '..';
 import { auditDetailKey } from '../api/query-keys';
+import { createMockAuditApi } from '../mocks';
 import {
   ACTOR,
   EVENT,
@@ -30,10 +32,8 @@ import {
   unavailable,
 } from './helpers';
 
-// Como `FAST` en `helpers.tsx`: con el equipo cargado estos tests superaban los 5 s.
-// El diálogo y el error se comprueban en «son accesibles»;
-// «Exportar CSV», en `AuditLog.test.tsx`.
-configure({ defaultHidden: true });
+
+installSimulatedClock();
 
 const CSV = 'occurredAt,actorType\r\n2026-12-15T00:00:00.000Z,user\r\n';
 const BLOB_URL = 'blob:http://localhost/auditoria';
@@ -56,7 +56,6 @@ beforeEach(() => {
 afterEach(() => {
   expect(window.open).not.toHaveBeenCalled();
   Object.assign(URL, { createObjectURL, revokeObjectURL });
-  jest.useRealTimers();
 });
 
 const permissionsOf = (session: Session, permissions: string[]) => ({ ...deriveAuthorizationContext(session), permissions });
@@ -191,9 +190,8 @@ describe('con permiso', () => {
     ['America/Mexico_City', 'auditoria-2026-12-15.csv'],
     ['Asia/Tokyo', 'auditoria-2026-12-16.csv'],
   ])('descarga un Blob text/csv con la fecha en %s, y después revoca la URL', async (timeZone, name) => {
-    // Antes que el reloj, como en `AuditToday.test.tsx`.
     mockBrowserTimeZone(timeZone);
-    jest.useFakeTimers({ now: new Date('2026-12-16T05:00:00.000Z'), advanceTimers: true });
+    jest.setSystemTime(new Date('2026-12-16T05:00:00.000Z'));
     const success = jest.spyOn(notify, 'success');
     const { user, queryClient } = setup();
     await confirmExport(user);
@@ -226,7 +224,7 @@ describe('con permiso', () => {
     expect(confirm).toBeDisabled();
     await user.keyboard('{Escape}');
     expect(opened).toBeInTheDocument();
-    await act(async () => resolve(CSV));
+    await settle(() => resolve(CSV));
     await waitFor(() => expect(opened).not.toBeInTheDocument());
     expect(exportEvents).toHaveBeenCalledTimes(1);
     expect(downloads).toHaveLength(1);
@@ -278,19 +276,6 @@ describe('con permiso', () => {
     await confirmExport(user);
     await waitFor(() => expect(downloads).toHaveLength(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('el diálogo, sus botones y el error son accesibles', async () => {
-    // `hidden: false` no encuentra nada dentro de un `aria-hidden`.
-    const STRICT = { hidden: false } as const;
-    const { user, exportEvents } = setup();
-    exportEvents.mockRejectedValueOnce(failure('req-500'));
-    await openDialog(user);
-    const opened = within(screen.getByRole('alertdialog', STRICT));
-    expect(opened.getByRole('button', { name: 'Cancelar', ...STRICT })).toBeEnabled();
-    await user.click(opened.getByRole('button', { name: 'Exportar', ...STRICT }));
-    const error = await screen.findByRole('group', { name: 'Error de la exportación', ...STRICT });
-    expect(within(error).getByRole('alert', STRICT)).toHaveTextContent('req-500');
   });
 
   it('el error deja de mostrarse al cambiar los filtros', async () => {
@@ -357,16 +342,17 @@ describe('401 al exportar', () => {
   it('una página que estaba en camino no devuelve los eventos', async () => {
     const { api, user, exportEvents, queryClient } = setup();
     const list = jest.mocked(api.listEvents);
-    list.mockResolvedValueOnce(pageOf(build(20), 'c1'));
+    await findTable();
+    list.mockResolvedValueOnce(pageOf(build(3), 'c1'));
     await act(() => queryClient.invalidateQueries({ queryKey: ['audit-log'] }));
-    expect(rows(await findTable())).toHaveLength(20);
+    await waitFor(async () => expect(rows(await findTable())).toHaveLength(3));
     let deliver!: () => void;
-    list.mockReturnValueOnce(new Promise((resolve) => (deliver = () => resolve(pageOf(build(20))))));
+    list.mockReturnValueOnce(new Promise((resolve) => (deliver = () => resolve(pageOf(build(3))))));
     await user.click(loadMore());
     exportEvents.mockRejectedValueOnce(unauthenticated());
     await confirmExport(user);
     await exportError();
-    await act(async () => deliver());
+    await settle(() => deliver());
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(cached(queryClient)).not.toContain(ACTOR);
   });
@@ -402,7 +388,7 @@ describe('sin conexión', () => {
     await user.click(screen.getByRole('button', { name: 'Exportar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos conectar con el servidor.');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    await act(async () => onlineManager.setOnline(true));
+    await settle(() => onlineManager.setOnline(true));
     expect(exportEvents).toHaveBeenCalledTimes(1);
   });
 });
@@ -418,13 +404,13 @@ it('el error de un envío se ve aunque los filtros cambien mientras está en cur
   const { promise, reject } = deferred();
   exportEvents.mockReturnValue(promise);
   await confirmExport(user);
-  await act(async () => void navigate(`${LOG}?outcome=denied`));
+  await settle(() => void navigate(`${LOG}?outcome=denied`));
   expect(location.current?.search).toBe('?outcome=denied');
-  await act(async () => reject(failure('req-500')));
+  await settle(() => reject(failure('req-500')));
   const message = await screen.findByRole('group', { name: 'Error de la exportación' });
   expect(message).toHaveTextContent(/No pudimos exportar la auditoría.*req-500/);
   await waitFor(() => expect(message).toHaveFocus());
-  await act(async () => void navigate(LOG));
+  await settle(() => void navigate(LOG));
   expect(message).not.toBeInTheDocument();
 });
 
@@ -454,7 +440,7 @@ describe('exportación en curso', () => {
       await act(() => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'audit-log' }));
     }
     await waitFor(() => expect(signal.aborted).toBe(true));
-    await act(async () => (outcome === 'falla' ? reject(unauthenticated()) : resolve(CSV)));
+    await settle(() => (outcome === 'falla' ? reject(unauthenticated()) : resolve(CSV)));
     expect(screen.queryByRole('group', { name: 'Error de la exportación' })).not.toBeInTheDocument();
     if (cause === 'perder el permiso') {
       // Un 401 que llega tarde tampoco borra la lista.
@@ -466,9 +452,20 @@ describe('exportación en curso', () => {
   });
 });
 
+/** La respuesta tarda 1 ms: con el reloj parado, la recarga pediría hasta el mismo instante del evento, y ese extremo no entra en el periodo. */
+function takeTimeToExport(api: AuditApi) {
+  const respond = api.exportEvents;
+  jest.spyOn(api, 'exportEvents').mockImplementation(async (...args) => {
+    const csv = await respond(...args);
+    jest.setSystemTime(Date.now() + 1);
+    return csv;
+  });
+}
+
 it('con el adaptador mock descarga un CSV con los eventos de la lista, y la exportación aparece en la bitácora', async () => {
   grant('audit:read', 'audit:export');
   const { api } = mockApi([EVENT]);
+  takeTimeToExport(api);
   const { user } = renderAudit(api as AuditApi);
   await confirmExport(user);
   await waitFor(() => expect(createUrl).toHaveBeenCalled());
@@ -482,12 +479,18 @@ it('con el adaptador mock descarga un CSV con los eventos de la lista, y la expo
 describe('la lista al terminar la exportación', () => {
   const EXPORTED = 'Exportación de auditoría';
 
-  /** El adaptador mock (la exportación deja su evento), con 25 eventos y la petición siguiente de la lista en manos del test. */
+  /** El adaptador mock (la exportación deja su evento), con 3 eventos en páginas de 2 y la petición siguiente de la lista en manos del test. */
   async function setupPending(start: (view: ReturnType<typeof renderAudit>) => Promise<unknown>) {
     grant('audit:read', 'audit:export');
-    const { api, list } = mockApi(build(25));
+    const server = createMockAuditApi({ session: SESSION, events: build(3) });
+    // Páginas de 2: pintar las 20 filas reales es lo que más tarda.
+    const list = jest.fn<ReturnType<AuditApi['listEvents']>, Parameters<AuditApi['listEvents']>>((params, options) =>
+      server.listEvents({ ...params, limit: 2 }, options),
+    );
+    const api: AuditApi = { ...server, listEvents: list };
+    takeTimeToExport(api);
     const view = renderAudit(api);
-    expect(rows(await findTable())).toHaveLength(20);
+    expect(rows(await findTable())).toHaveLength(2);
     let deliver!: (page: ReturnType<typeof pageOf>) => void;
     let fail!: (error: unknown) => void;
     list.mockReturnValueOnce(
@@ -510,10 +513,10 @@ describe('la lista al terminar la exportación', () => {
     expect(signal.aborted).toBe(false);
     expect(list).toHaveBeenCalledTimes(2);
 
-    await act(async () => deliver(pageOf(build(25).slice(20))));
+    await settle(() => deliver(pageOf(build(3).slice(2))));
     expect(await within(await findTable()).findByText(EXPORTED)).toBeInTheDocument();
     // Las dos páginas, más el evento de la exportación.
-    await waitFor(async () => expect(rows(await findTable())).toHaveLength(26));
+    await waitFor(async () => expect(rows(await findTable())).toHaveLength(4));
     expect(signal.aborted).toBe(false);
     expect(list).toHaveBeenCalledTimes(4);
   });
@@ -521,7 +524,7 @@ describe('la lista al terminar la exportación', () => {
   it('si esa página falla, también recarga', async () => {
     const { list, fail } = await setupPending(({ user }) => user.click(loadMore()));
     expect(list).toHaveBeenCalledTimes(2);
-    await act(async () => fail(failure('req-pagina')));
+    await settle(() => fail(failure('req-pagina')));
     expect(await within(await findTable()).findByText(EXPORTED)).toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(3);
     expect(loadMore()).toBeEnabled();

@@ -1,7 +1,7 @@
 import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import { focusManager } from '@tanstack/react-query';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
-import { installSimulatedClock, setupUser } from '@/modules/rbac/__tests__/simulated-clock';
+import { installSimulatedClock } from '@/modules/rbac/__tests__/simulated-clock';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
 import {
   EVENT,
@@ -27,11 +27,6 @@ beforeEach(() => {
 });
 afterEach(() => focusManager.setFocused(undefined));
 
-const render = (api: Parameters<typeof renderAudit>[0]) => {
-  renderAudit(api);
-  return { user: setupUser() };
-};
-
 /** Páginas cortas: pintar las 20 filas reales en cada paso era lo que más tardaba. */
 function mockTwoPages() {
   const mocked = mockApi();
@@ -49,7 +44,7 @@ describe('dos clics en «Reintentar» lanzan una sola petición', () => {
     if (kind === 'la primera carga') {
       list.mockRejectedValueOnce(failure('req-1'));
     }
-    const { user } = render(api);
+    const { user } = renderAudit(api);
     if (kind !== 'la primera carga') {
       await findTable();
       list.mockRejectedValueOnce(failure('req-1'));
@@ -84,7 +79,7 @@ describe('dos clics en «Reintentar» lanzan una sola petición', () => {
 describe('paginación', () => {
   it('«Cargar más» envía el cursor tal cual, anuncia y lleva el foco a la primera fila nueva', async () => {
     const { api, list } = mockTwoPages();
-    const { user } = render(api);
+    const { user } = renderAudit(api);
     const table = await findTable();
     expect(rows(table)).toHaveLength(3);
     await user.click(loadMore());
@@ -102,7 +97,7 @@ describe('paginación', () => {
   it('una página sin nada que mostrar no oculta «Cargar más»', async () => {
     const { api, list } = mockApi();
     list.mockResolvedValueOnce(pageOf([], 'c1')).mockResolvedValueOnce(pageOf([], 'c2')).mockResolvedValueOnce(pageOf([EVENT]));
-    const { user } = render(api);
+    const { user } = renderAudit(api);
     expect(await screen.findByText(/Carga más para seguir buscando/)).toBeInTheDocument();
     await user.click(loadMore());
     expect(await screen.findByText('No hay eventos nuevos en esta página.')).toBeInTheDocument();
@@ -113,7 +108,7 @@ describe('paginación', () => {
 
   it('el foco no se mueve si el usuario ya está en otra parte', async () => {
     const { api, list } = mockTwoPages();
-    const { user } = render(api);
+    const { user } = renderAudit(api);
     await findTable();
     let respond!: (page: ReturnType<typeof pageOf>) => void;
     list.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
@@ -127,7 +122,7 @@ describe('paginación', () => {
 
   it('un 503 al cargar más conserva lo cargado y se puede reintentar', async () => {
     const { api, list } = mockTwoPages();
-    const { user } = render(api);
+    const { user } = renderAudit(api);
     const table = await findTable();
     list.mockRejectedValueOnce(unavailable());
     await user.click(loadMore());

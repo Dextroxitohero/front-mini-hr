@@ -4,13 +4,18 @@ import { SessionScopedQueryProvider } from '@/app/providers';
 import { AppRoutes } from '@/app/router';
 import type { AuthorizationContext } from '@/modules/rbac';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
+import { installSimulatedClock, setupUser } from '@/modules/rbac/__tests__/simulated-clock';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
 import { renderInRouter } from '@/test/render';
+
+installSimulatedClock();
 
 const { tenantAdmin: TENANT_ADMIN, employee: EMPLOYEE, superadmin: SUPERADMIN } = MOCK_SESSIONS;
 const READ = 'notifications:read';
 const GUARDED = ['/app/notificaciones', '/app/notificaciones/historial', '/app/notificaciones/historial/mock-notification-sent'] as const;
 const DENIED = 'No tienes permiso para ver las notificaciones.';
+
+const renderApp = (options: Parameters<typeof renderAppRoutes>[0]) => ({ ...renderAppRoutes(options), user: setupUser() });
 
 const context = (session: Session, permissions: string[]): AuthorizationContext => ({
   ...deriveAuthorizationContext(session),
@@ -38,21 +43,32 @@ function expectClosed(path: string) {
 }
 
 describe('con notifications:read', () => {
-  it('del menú al centro, al historial y a las preferencias', async () => {
+  it('del menú al centro, con los estados de un mensaje', async () => {
     grant(READ);
-    const { user, location } = renderAppRoutes({ initialPath: '/app', session: TENANT_ADMIN });
+    const { user, location } = renderApp({ initialPath: '/app', session: TENANT_ADMIN });
 
     await user.click(await within(menu()).findByRole('link', { name: 'Notificaciones' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Notificaciones' })).toBeInTheDocument();
     expect(within(menu()).getByRole('link', { name: 'Notificaciones' })).toHaveAttribute('aria-current', 'page');
     const terms = (await main().findAllByRole('term')).map((term) => term.textContent);
     expect(terms).toEqual(['En cola', 'Enviado', 'Entregado', 'Fallido', 'Fallido · reintentable']);
+    expect(location.current?.pathname).toBe(GUARDED[0]);
+  });
 
-    await user.click(main().getByRole('link', { name: 'Historial' }));
+  it('del centro al historial, y vuelta', async () => {
+    grant(READ);
+    const { user, location } = renderApp({ initialPath: GUARDED[0], session: TENANT_ADMIN });
+    await user.click(await main().findByRole('link', { name: 'Historial' }));
     expect(location.current?.pathname).toBe('/app/notificaciones/historial');
     expect(await main().findByRole('table', { name: 'Historial de mensajes' })).toBeInTheDocument();
-
     await user.click(main().getByRole('link', { name: 'Volver a notificaciones' }));
+    expect(location.current?.pathname).toBe(GUARDED[0]);
+  });
+
+  it('del centro a las preferencias', async () => {
+    grant(READ);
+    const { user, location } = renderApp({ initialPath: GUARDED[0], session: TENANT_ADMIN });
+    await within(menu()).findByRole('link', { name: 'Notificaciones' });
     await user.click(main().getByRole('link', { name: 'Mis preferencias' }));
     expect(location.current?.pathname).toBe('/app/notificaciones/preferencias');
     expect(screen.getByRole('heading', { level: 1, name: 'Mis preferencias de notificaciones' })).toBeInTheDocument();
@@ -92,7 +108,7 @@ describe.each(GUARDED)('%s falla cerrada', (path) => {
   it('error: aviso con folio; «Reintentar» abre la página y lleva el foco al título', async () => {
     const effective = grant(READ);
     effective.mockRejectedValueOnce(createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: 'req-500' }));
-    const { user } = renderAppRoutes({ initialPath: path, session: TENANT_ADMIN });
+    const { user } = renderApp({ initialPath: path, session: TENANT_ADMIN });
     expect(await screen.findByRole('alert')).toHaveTextContent('req-500');
     expectClosed(path);
 
@@ -146,7 +162,7 @@ describe('«Mis preferencias» solo requiere sesión', () => {
     ['self', '/me', '/me/notificaciones', EMPLOYEE],
   ] as const)('%s: en el menú y accesible sin ningún permiso', async (_scope, home, path, session) => {
     grant();
-    const { user, location } = renderAppRoutes({ initialPath: home, session });
+    const { user, location } = renderApp({ initialPath: home, session });
     await user.click(within(await screen.findByRole('navigation')).getByRole('link', { name: 'Mis preferencias' }));
     expect(location.current?.pathname).toBe(path);
     expect(screen.getByRole('heading', { level: 1, name: 'Mis preferencias de notificaciones' })).toBeInTheDocument();
