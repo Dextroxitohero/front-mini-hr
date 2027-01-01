@@ -4,7 +4,7 @@ import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query
 import { MOCK_SESSIONS, SessionProvider, useSession, type Session } from '@/shared/auth';
 import { RbacApiProvider, RolesPage, type AuthorizationContext, type RbacApi } from '..';
 import { MOCK_OTHER_TENANT_ID, MOCK_TENANT_ID, createMockRbacApi, type MockRbacApiOptions } from '../mocks';
-import { installSimulatedClock, setupUser } from './simulated-clock';
+import { installSimulatedClock, setupUser } from '@/test/simulated-clock';
 
 /**
  * Las consultas por rol no calculan los estilos de toda la página: son varias veces más rápidas, y con el equipo cargado estos tests

@@ -4,7 +4,7 @@ import { SessionScopedQueryProvider } from '@/app/providers';
 import { AppRoutes } from '@/app/router';
 import type { AuthorizationContext } from '@/modules/rbac';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
-import { installSimulatedClock, setupUser } from '@/modules/rbac/__tests__/simulated-clock';
+import { installSimulatedClock, setupUser } from '@/test/simulated-clock';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
 import { renderInRouter } from '@/test/render';
 

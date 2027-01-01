@@ -3,7 +3,7 @@ import { focusManager } from '@tanstack/react-query';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import type { AuthorizationContext } from '@/modules/rbac';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
-import { installSimulatedClock } from '@/modules/rbac/__tests__/simulated-clock';
+import { installSimulatedClock } from '@/test/simulated-clock';
 import { shouldRetryQuery } from '@/shared/api/query';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';

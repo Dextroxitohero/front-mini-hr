@@ -2,7 +2,7 @@ import { focusManager, type QueryClient } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import { renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { createMockError } from '@/modules/rbac/mocks';
-import { setupUser } from '@/modules/rbac/__tests__/simulated-clock';
+import { setupUser } from '@/test/simulated-clock';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS } from '@/shared/auth';
 import type { AuditApi, AuditEvent } from '..';

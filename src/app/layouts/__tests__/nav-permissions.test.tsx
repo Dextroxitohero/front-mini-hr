@@ -7,12 +7,15 @@ import { AppRoutes } from '@/app/router';
 import { AUDIT_PERMISSIONS } from '@/modules/audit';
 import { NOTIFICATIONS_PERMISSIONS } from '@/modules/notifications';
 import { RBAC_PERMISSIONS, effectivePermissionsKey, type AuthorizationContext } from '@/modules/rbac';
-import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
+import { MOCK_TENANT_ROLES, createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type AppScope, type EffectivePermissions, type Session } from '@/shared/auth';
 import { initialUiState, useUiStore } from '@/shared/state';
 import { renderInRouter } from '@/test/render';
+import { installSimulatedClock, settle, setupUser } from '@/test/simulated-clock';
 import { visibleNavItems } from '../nav';
+
+installSimulatedClock();
 
 const { superadmin: SUPERADMIN, tenantAdmin: TENANT_ADMIN, employee: EMPLOYEE } = MOCK_SESSIONS;
 
@@ -62,7 +65,8 @@ function provideEffective(respond: Respond) {
   const effective = jest.fn(respond);
   const listRoles = jest.fn();
   const factory = provideRbacApi((session) => {
-    const api = createMockRbacApi({ session });
+    // Un solo rol: las páginas no necesitan más, y cada fila encarece las consultas por rol.
+    const api = createMockRbacApi({ session, roles: MOCK_TENANT_ROLES.slice(0, 1) });
     return {
       ...api,
       getEffectivePermissions: () => effective(session!),
@@ -80,7 +84,8 @@ const menuLabels = () =>
   within(menu())
     .getAllByRole('link')
     .map((link) => link.textContent);
-const settle = (ms = 20) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+/** Deja pasar un rato, para comprobar después que nada ha cambiado. */
+const idle = () => settle(() => undefined, 20);
 
 beforeEach(() => {
   localStorage.clear();
@@ -175,32 +180,50 @@ describe('menú de cada layout según el permiso efectivo', () => {
     const { effective } = provideEffective(async (session) => context(session, permissions));
     renderAppRoutes({ initialPath: HOME[scope], session: SESSION[scope] });
     await waitFor(() => expect(effective).toHaveBeenCalledTimes(1));
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(labelsIn(scope, (permission) => permission === null));
   });
 
   it('el menú móvil aplica el mismo filtro', async () => {
     provideEffective(async (session) => context(session, []));
-    const { user } = renderAppRoutes({ initialPath: '/app', session: TENANT_ADMIN });
+    const user = setupUser();
+    renderAppRoutes({ initialPath: '/app', session: TENANT_ADMIN });
     await user.click(await screen.findByRole('button', { name: 'Abrir menú' }));
     const dialog = await screen.findByRole('dialog', { name: 'Menú' });
-    await settle();
+    await idle();
     expect(within(dialog).getAllByRole('link').map((link) => link.textContent)).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
   });
 
-  it('un solo provider: el menú y las páginas comparten adaptador y consulta de permisos', async () => {
-    const { effective, factory } = provideEffective(async (session) => context(session, TENANT_KEYS));
-    // Como en la app, la respuesta no caduca al instante; si no, cada pantalla la revalidaría al montarse.
-    const queryClient = createTestQueryClient();
-    const defaults = queryClient.getDefaultOptions();
-    queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, staleTime: 30_000 } });
-    const { user } = renderAppRoutes({ initialPath: '/app', session: TENANT_ADMIN, queryClient });
+  describe('un solo provider: el menú y las páginas comparten adaptador y consulta de permisos', () => {
+    function setup(initialPath: string) {
+      const { effective, factory } = provideEffective(async (session) => context(session, TENANT_KEYS));
+      // Como en la app, la respuesta no caduca al instante; si no, cada pantalla la revalidaría al montarse.
+      const queryClient = createTestQueryClient();
+      const defaults = queryClient.getDefaultOptions();
+      queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, staleTime: 30_000 } });
+      const user = setupUser();
+      renderAppRoutes({ initialPath, session: TENANT_ADMIN, queryClient });
+      const expectShared = () => {
+        expect(factory).toHaveBeenCalledTimes(1);
+        expect(effective).toHaveBeenCalledTimes(1);
+      };
+      return { user, expectShared };
+    }
 
-    await user.click(await screen.findByRole('link', { name: 'Roles' }));
-    await user.click(await screen.findByRole('link', { name: 'Ver auditoría' }));
-    expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(factory).toHaveBeenCalledTimes(1);
-    expect(effective).toHaveBeenCalledTimes(1);
+    it('del menú a «Roles»', async () => {
+      const { user, expectShared } = setup('/app');
+      await user.click(await screen.findByRole('link', { name: 'Roles' }));
+      expect(await screen.findByRole('table')).toBeInTheDocument();
+      expectShared();
+    });
+
+    it('de «Roles» a la auditoría', async () => {
+      const { user, expectShared } = setup('/app/roles');
+      await user.click(await screen.findByRole('link', { name: 'Ver auditoría' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Auditoría' })).toBeInTheDocument();
+      expect(await screen.findByRole('table')).toBeInTheDocument();
+      expectShared();
+    });
   });
 });
 
@@ -219,7 +242,7 @@ describe('falla cerrada según la tabla de estados de permissions.ts', () => {
 
   it('pendientes', async () => {
     renderTenant(never);
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(OPEN);
   });
 
@@ -227,7 +250,7 @@ describe('falla cerrada según la tabla de estados de permissions.ts', () => {
     let fails = true;
     const { effective, queryClient } = renderTenant((session) => (fails ? Promise.reject(unavailable()) : ok(session)));
     await waitFor(() => expect(effective).toHaveBeenCalledTimes(1));
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(OPEN);
 
     fails = false;
@@ -247,7 +270,7 @@ describe('falla cerrada según la tabla de estados de permissions.ts', () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryDefaults(effectivePermissionsKey, { placeholderData: context(TENANT_ADMIN, TENANT_KEYS) });
     renderTenant(never, queryClient);
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(OPEN);
   });
 
@@ -261,7 +284,7 @@ describe('falla cerrada según la tabla de estados de permissions.ts', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: effectivePermissionsKey }));
 
     renderTenant(never, queryClient);
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(OPEN);
     queryClient.clear();
   });
@@ -283,7 +306,7 @@ describe('falla cerrada según la tabla de estados de permissions.ts', () => {
     let respond!: (value: AuthorizationContext) => void;
     effective.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
     invalidate(queryClient);
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(ALL);
     act(() => respond(context(TENANT_ADMIN, [])));
     await waitFor(() => expect(menuLabels()).toEqual(OPEN));
@@ -297,7 +320,7 @@ describe('falla cerrada según la tabla de estados de permissions.ts', () => {
   ])('respuesta mal formada: %s', async (_label, body) => {
     const { effective } = renderTenant(async () => body as unknown as AuthorizationContext);
     await waitFor(() => expect(effective).toHaveBeenCalled());
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(OPEN);
   });
 });
@@ -326,7 +349,7 @@ describe('cambio de identidad', () => {
 
     act(() => signIn(OTHER));
     expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
   });
 
@@ -339,7 +362,7 @@ describe('cambio de identidad', () => {
 
     act(() => signIn(OTHER));
     expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(['Inicio', 'Empleados', 'Mis preferencias']);
   });
 });
@@ -376,7 +399,8 @@ describe('/me (ámbito self)', () => {
         },
       });
     });
-    const { user } = renderAppRoutes({ initialPath: '/me', session: EMPLOYEE });
+    const user = setupUser();
+    renderAppRoutes({ initialPath: '/me', session: EMPLOYEE });
     await waitFor(() => expect(result).toBeDefined());
     await expect(result).resolves.toMatchObject({ scope: 'self', permissions: [] });
     await user.click(within(menu()).getByRole('link', { name: 'Mi perfil' }));
@@ -389,7 +413,7 @@ describe('/me (ámbito self)', () => {
     const { effective } = provideEffective(() => Promise.reject(createMockError({ status: 403, code: 'FORBIDDEN' })));
     renderAppRoutes({ initialPath: '/me', session: EMPLOYEE, queryClient: createTestQueryClient({ notifyError }) });
     await waitFor(() => expect(effective).toHaveBeenCalledTimes(1));
-    await settle();
+    await idle();
     expect(menuLabels()).toEqual(['Inicio', 'Mi perfil', 'Mis preferencias']);
     expect(screen.getByRole('heading', { level: 1, name: 'Mi portal' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -405,7 +429,7 @@ describe('sin acceso al ámbito', () => {
   ] as const)('%s no crea el adaptador ni pide permisos', async (path, session) => {
     const { effective, factory } = provideEffective(async (current) => context(current, []));
     renderAppRoutes({ initialPath: path, session });
-    await settle();
+    await idle();
     expect(factory).not.toHaveBeenCalled();
     expect(effective).not.toHaveBeenCalled();
   });

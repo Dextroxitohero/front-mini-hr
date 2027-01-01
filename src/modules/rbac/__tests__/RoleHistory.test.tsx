@@ -5,7 +5,7 @@ import { EVENT, findTable, forbidden, mockApi, renderAudit, rows, unauthenticate
 import { MOCK_SESSIONS, type Session } from '@/shared/auth';
 import { roleHistoryPath } from '..';
 import { createMockRbacApi, deriveAuthorizationContext } from '../mocks';
-import { installSimulatedClock, setupUser } from './simulated-clock';
+import { installSimulatedClock, setupUser } from '@/test/simulated-clock';
 
 
 installSimulatedClock();

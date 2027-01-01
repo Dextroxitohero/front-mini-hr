@@ -1,7 +1,7 @@
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
-import { installSimulatedClock } from '@/modules/rbac/__tests__/simulated-clock';
+import { installSimulatedClock } from '@/test/simulated-clock';
 import {
   ACTOR,
   EVENT,

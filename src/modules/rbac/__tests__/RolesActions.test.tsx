@@ -16,7 +16,7 @@ import {
   type RbacApi,
 } from '..';
 import { MOCK_TENANT_ROLES, createMockRbacApi, type MockRbacApiOptions } from '../mocks';
-import { installSimulatedClock, setupUser } from './simulated-clock';
+import { installSimulatedClock, setupUser } from '@/test/simulated-clock';
 
 installSimulatedClock();
 

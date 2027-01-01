@@ -6,7 +6,7 @@ import { MOCK_SESSIONS, SessionProvider } from '@/shared/auth';
 import { MembershipRolesPanel, RbacApiProvider, RolesPage, effectivePermissionsKey, type AuthorizationContext } from '..';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
 import { MOCK_TENANT_ROLES, createMockError, createMockRbacApi, deriveAuthorizationContext } from '../mocks';
-import { installSimulatedClock, settle, setupUser } from './simulated-clock';
+import { installSimulatedClock, settle, setupUser } from '@/test/simulated-clock';
 
 installSimulatedClock();
 

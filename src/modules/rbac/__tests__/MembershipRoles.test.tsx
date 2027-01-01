@@ -28,7 +28,7 @@ import {
   listMockMemberships,
   type MockRbacApiOptions,
 } from '../mocks';
-import { installSimulatedClock, settle, setupUser } from './simulated-clock';
+import { installSimulatedClock, settle, setupUser } from '@/test/simulated-clock';
 
 
 installSimulatedClock();

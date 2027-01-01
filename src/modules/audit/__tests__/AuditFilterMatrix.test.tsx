@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useNavigate } from 'react-router';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
-import { installSimulatedClock, settle } from '@/modules/rbac/__tests__/simulated-clock';
+import { installSimulatedClock, settle } from '@/test/simulated-clock';
 import type { AuditEventListParams } from '..';
 import { ACTOR, LOG, build, findTable, loadMore, main, mockApi, mockBrowserTimeZone, pageOf, renderAudit, rows } from './helpers';
 

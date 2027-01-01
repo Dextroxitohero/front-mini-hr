@@ -4,7 +4,7 @@ import { renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider, type Session } from '@/shared/auth';
 import { RbacApiProvider, RolesPage, type RbacApi } from '..';
 import { MOCK_TENANT_ROLES, createMockRbacApi, type MockRbacApiOptions } from '../mocks';
-import { installSimulatedClock, setupUser } from './simulated-clock';
+import { installSimulatedClock, setupUser } from '@/test/simulated-clock';
 
 installSimulatedClock();
 

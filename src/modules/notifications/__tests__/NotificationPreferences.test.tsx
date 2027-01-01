@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderAppRoutes } from '@/app/__tests__/render-app-routes';
-import { installSimulatedClock, settle, setupUser } from '@/modules/rbac/__tests__/simulated-clock';
+import { installSimulatedClock, settle, setupUser } from '@/test/simulated-clock';
 import { createMockError } from '@/modules/rbac/mocks';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';

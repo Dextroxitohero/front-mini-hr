@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi, type RenderAppRoutesOptions } from '@/app/__tests__/render-app-routes';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
-import { installSimulatedClock, settle } from '@/modules/rbac/__tests__/simulated-clock';
+import { installSimulatedClock, settle } from '@/test/simulated-clock';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
 import { notify } from '@/shared/ui/toast';
