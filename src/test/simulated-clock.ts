@@ -25,6 +25,8 @@ function assertRunning(clock: Clock | undefined): asserts clock is Clock {
  *
  * Un test que agota su tiempo sigue ejecutándose. Antes de quitar el reloj se termina lo que tuviera a medias; si no, su `act` abierto
  * impediría que React ejecutara los efectos de los tests siguientes, y su `waitFor` no acabaría nunca.
+ *
+ * Límite conocido: un `act` propio que espere una promesa que nunca se resuelve no se puede cerrar desde aquí, y sí arrastra al siguiente.
  */
 export function installSimulatedClock({ now }: { now?: Date } = {}) {
   beforeEach(() => {
@@ -37,7 +39,8 @@ export function installSimulatedClock({ now }: { now?: Date } = {}) {
     current = undefined;
     try {
       await Promise.allSettled(settling);
-      await jest.advanceTimersByTimeAsync(ASYNC_UTIL_TIMEOUT);
+      // Síncrono: la variante asíncrona espera un temporizador real por cada uno simulado, y lo pagarían todos los tests.
+      jest.advanceTimersByTime(ASYNC_UTIL_TIMEOUT);
     } finally {
       jest.useRealTimers();
     }

@@ -104,6 +104,15 @@ describe('uso normal', () => {
       expect(Date.now()).toBe(NOW.getTime() + 250);
     });
 
+    it('`settle` propaga el error de su acción', async () => {
+      const failure = new Error('falla la acción');
+      await expect(
+        settle(() => {
+          throw failure;
+        }),
+      ).rejects.toBe(failure);
+    });
+
     it('cada test empieza con su propio reloj', () => {
       expect(Date.now()).toBe(NOW.getTime());
     });
