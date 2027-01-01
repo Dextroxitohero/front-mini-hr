@@ -71,6 +71,29 @@ describe('filtros y URL', () => {
     expect(apply()).toHaveFocus();
   });
 
+  it('las listas se eligen por su etiqueta, no por el código, y aplican el código', async () => {
+    const { user, location } = renderAudit(mockApi([EVENT]).api);
+    await findTable();
+    const choices = [
+      ['Tipo de recurso', 'Asignación de rol'],
+      ['Acción', 'Cambio de permisos de rol'],
+      ['Resultado', 'Denegado'],
+    ] as const;
+    for (const [filter, label] of choices) {
+      const select = main().getByLabelText<HTMLSelectElement>(filter);
+      // Ninguna opción, tampoco las que no se eligen aquí, muestra su código.
+      expect([...select.options].filter((option) => option.text === option.value)).toEqual([]);
+      await user.selectOptions(select, within(select).getByText(label));
+      expect(select).toHaveDisplayValue(label);
+    }
+    await user.click(apply());
+    expect(Object.fromEntries(new URLSearchParams(location.current?.search))).toEqual({
+      resourceType: 'role-assignment',
+      action: 'role.permissions.update',
+      outcome: 'denied',
+    });
+  });
+
   it('«Limpiar filtros» los quita todos, con el foco en el formulario', async () => {
     const { api, list } = mockApi([EVENT]);
     const { user, location } = renderAudit(api, `${LOG}?${new URLSearchParams(FILTERS)}`);

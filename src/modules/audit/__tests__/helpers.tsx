@@ -75,8 +75,8 @@ export const cached = (client: QueryClient) =>
 
 /**
  * Con `hidden`, Testing Library no calcula los estilos de cada elemento y sus ancestros: es varias veces más rápido, y estas consultas
- * se repiten en casi todos los tests, que con el equipo cargado superaban los 5 s. Que la tabla sea accesible se comprueba en
- * `AuditLog.test.tsx`.
+ * se repiten en casi todos los tests, que con el equipo cargado superaban los 5 s. Que la tabla y los controles
+ * sean accesibles se comprueba en `AuditLog.test.tsx`.
  */
 const FAST = { hidden: true } as const;
 export const main = () => within(screen.getByRole('main', FAST));

@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, isInaccessible, screen, within } from '@testing-library/react';
 import { focusManager } from '@tanstack/react-query';
 import { provideRbacApi } from '@/app/__tests__/render-app-routes';
 import { createMockRbacApi } from '@/modules/rbac/mocks';
@@ -6,9 +6,11 @@ import { notify } from '@/shared/ui/toast';
 import {
   ACTOR,
   EVENT,
+  LOG,
   cells,
   failure,
   findTable,
+  loadMore,
   main,
   mockApi,
   mockBrowserTimeZone,
@@ -24,6 +26,52 @@ beforeEach(() => {
   provideRbacApi((session) => createMockRbacApi({ session }));
 });
 afterEach(() => focusManager.setFocused(undefined));
+
+/**
+ * Muchos tests de auditoría consultan con `hidden: true` (ver `FAST` en `helpers.tsx`) y no verían un control oculto a los lectores de
+ * pantalla. Aquí cada control se consulta una vez de forma estricta: `hidden: false` no encuentra nada dentro de un `aria-hidden`.
+ */
+describe('los controles son accesibles', () => {
+  const STRICT = { hidden: false } as const;
+
+  it('«Cargar más», «Exportar CSV» y el enlace al detalle', async () => {
+    const { api, list } = mockApi();
+    list.mockResolvedValue(pageOf([EVENT], 'c1'));
+    renderAudit(api);
+    await findTable();
+    expect(screen.getByRole('button', { name: 'Cargar más', ...STRICT })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Exportar CSV', ...STRICT })).toBeEnabled();
+    expect(screen.getByRole('link', { name: /^Cambio de permisos de rol, ver detalle del/, ...STRICT })).toBeInTheDocument();
+  });
+
+  it('«Reintentar» al cargar más', async () => {
+    const { api, list } = mockApi();
+    list.mockResolvedValueOnce(pageOf([EVENT], 'c1')).mockRejectedValueOnce(failure('req-1'));
+    const { user } = renderAudit(api);
+    await findTable();
+    await user.click(loadMore());
+    expect(await screen.findByText('No pudimos cargar más eventos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reintentar', ...STRICT })).toBeEnabled();
+  });
+
+  it('los filtros y sus botones', async () => {
+    renderAudit(mockApi([EVENT]).api, `${LOG}?outcome=succeeded`);
+    await findTable();
+    const form = within(screen.getByRole('form', { name: 'Filtros', ...STRICT }));
+    for (const name of ['Tipo de recurso', 'Acción', 'Resultado']) {
+      expect(form.getByRole('combobox', { name, ...STRICT })).toBeEnabled();
+    }
+    for (const name of ['Actor (id)', 'Recurso (id)']) {
+      expect(form.getByRole('textbox', { name, ...STRICT })).toBeEnabled();
+    }
+    // Un campo de fecha no tiene rol con el que buscarlo.
+    for (const label of ['Desde', 'Hasta']) {
+      expect(isInaccessible(form.getByLabelText(label))).toBe(false);
+    }
+    expect(form.getByRole('button', { name: 'Aplicar filtros', ...STRICT })).toBeEnabled();
+    expect(form.getByRole('button', { name: 'Limpiar filtros', ...STRICT })).toBeEnabled();
+  });
+});
 
 describe('lista', () => {
   it('muestra las columnas y pide la primera página sin filtros', async () => {

@@ -1,5 +1,5 @@
 import { focusManager, onlineManager } from '@tanstack/react-query';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
@@ -244,19 +244,43 @@ describe.each(SCREENS)('$name: «Reintentar» (FE-05-005-FIX3 L-4)', ({ name, ui
 });
 
 describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
-  const nameField = () => screen.findByRole('textbox', { name: /Nombre/ });
+  /**
+   * Con `hidden`, las consultas por rol no calculan los estilos de toda la página: con el equipo cargado estos tests superaban los 5 s.
+   * Que estos controles sean accesibles se comprueba en «el formulario es accesible».
+   */
+  const FAST = { hidden: true } as const;
+  const button = (name: string) => screen.findByRole('button', { name, ...FAST });
+  const nameField = () => screen.findByRole('textbox', { name: /Nombre/, ...FAST });
+  const expectNoForm = () => expect(screen.queryByRole('textbox', FAST)).not.toBeInTheDocument();
 
-  async function openForm(button: string) {
+  async function openForm(opener: string) {
     const user = userEvent.setup();
     const ctx = setup();
     ctx.show(<MemoryRouter><RolesPage /></MemoryRouter>);
     await ctx.resolve(0, GRANTED);
-    await user.click(await screen.findByRole('button', { name: button }));
+    await user.click(await button(opener));
     const field = await nameField();
-    await user.clear(field);
-    await user.type(field, 'Coordinación');
+    // Sin teclear: cada pulsación vuelve a pintar la página.
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: 'Coordinación' } });
     return { user, ctx, field };
   }
+
+  it('el formulario es accesible', async () => {
+    const user = userEvent.setup();
+    const ctx = setup();
+    ctx.show(<MemoryRouter><RolesPage /></MemoryRouter>);
+    await ctx.resolve(0, GRANTED);
+    // `hidden: false`: falla si algo de esto queda dentro de un `aria-hidden`.
+    const strict = (role: string, name: string | RegExp) => screen.getByRole(role, { name, hidden: false });
+    await button('Editar rol Nómina');
+    expect(strict('button', 'Editar rol Nómina')).toBeEnabled();
+    await user.click(strict('button', 'Nuevo rol'));
+    expect(strict('textbox', /Nombre/)).toBeEnabled();
+    expect(strict('textbox', 'Descripción')).toBeEnabled();
+    expect(strict('button', 'Crear rol')).toBeEnabled();
+    expect(strict('button', 'Cancelar')).toBeEnabled();
+  });
 
   it('staleTime superado, sin conexión y con foco: la pausa no desmonta nada y conserva el texto', async () => {
     const { ctx, field } = await openForm('Nuevo rol');
@@ -288,25 +312,25 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
     onlineManager.setOnline(false);
     act(() => void ctx.queryClient.invalidateQueries({ queryKey: effectivePermissionsKey }));
     await waitFor(expectLoading);
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expectNoForm();
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(ctx.load).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expectNoForm();
   }
 
-  it.each(['Nuevo rol', 'Editar rol Nómina'])('pausa con invalidación en «%s»: deniega y al confirmar restaura el borrador', async (button) => {
-    const { user, ctx } = await openForm(button);
-    if (button !== 'Nuevo rol') {
+  it.each(['Nuevo rol', 'Editar rol Nómina'])('pausa con invalidación en «%s»: deniega y al confirmar restaura el borrador', async (opener) => {
+    const { user, ctx } = await openForm(opener);
+    if (opener !== 'Nuevo rol') {
       // Volver a pulsar «Editar» no reinicia el formulario ni debe perder su borrador.
-      await user.click(screen.getByRole('button', { name: button }));
+      await user.click(await button(opener));
     }
     await pauseInvalidated(ctx);
     await ctx.resolve(1, GRANTED);
     expect(await nameField()).toHaveValue('Coordinación');
 
     // Cancelar descarta el borrador.
-    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
-    await user.click(await screen.findByRole('button', { name: 'Nuevo rol' }));
+    await user.click(await button('Cancelar'));
+    await user.click(await button('Nuevo rol'));
     expect(await nameField()).toHaveValue('');
   });
 
@@ -314,8 +338,8 @@ describe('RolesPage: formulario de rol y pausas (FE-05-005-FIX3 M-1)', () => {
     const { ctx } = await openForm('Nuevo rol');
     await pauseInvalidated(ctx);
     await ctx.resolve(1, { ...GRANTED, permissions: ['roles:read'] });
-    expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(await screen.findByRole('table', FAST)).toBeInTheDocument();
+    expectNoForm();
   });
 });
 
