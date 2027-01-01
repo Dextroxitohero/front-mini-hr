@@ -10,6 +10,7 @@ import { SYSTEM_ROLE_IMMUTABLE_MESSAGE, isRoleMutable, useSetRolePermissions } f
 import { useRolePermissions, type RoleWithPermissions } from '../hooks/useRolePermissions';
 import { OutsideCatalogPermissions } from './OutsideCatalogPermissions';
 import { PermissionMatrix } from './PermissionMatrix';
+import { RoleHistoryLink } from './RoleHistoryLink';
 import { applyPermissionChanges, findRejectedKeys, hasSamePermissions } from './permission-matrix-model';
 
 export interface RolePermissionsPanelProps {
@@ -86,9 +87,12 @@ export function RolePermissionsPanel({ roleId, roleName, canEdit, actorPermissio
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">
-        {`Permisos del rol «${role.data?.name ?? roleName}»`}
-      </h2>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">
+          {`Permisos del rol «${role.data?.name ?? roleName}»`}
+        </h2>
+        <RoleHistoryLink roleId={roleId}>Historial</RoleHistoryLink>
+      </div>
       {content}
       {editing ? null : (
         <div className="flex justify-end">

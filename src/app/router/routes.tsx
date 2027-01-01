@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router';
+import { Navigate, type RouteObject } from 'react-router';
 import { EmployeeLayout, PlatformLayout, TenantLayout } from '@/app/layouts';
 import { HomeRedirect } from './pages/HomeRedirect';
 import { MockLoginPage } from './pages/MockLoginPage';
@@ -13,7 +13,7 @@ import {
   NotificationsLayout,
   NotificationsPage,
 } from '@/modules/notifications';
-import { RolesAuditPage, RolesPage } from '@/modules/rbac';
+import { RolesPage, roleHistoryPath } from '@/modules/rbac';
 
 /** Auditoría (12-audit): las mismas páginas en plataforma y en tenant; cada ámbito ve solo sus eventos. */
 const auditRoute: RouteObject = {
@@ -61,7 +61,8 @@ export const routes: RouteObject[] = [
       { index: true, element: <PlaceholderPage title="Panel de la empresa" /> },
       { path: 'empleados', element: <PlaceholderPage title="Empleados" /> },
       { path: 'roles', element: <RolesPage /> },
-      { path: 'roles/auditoria', element: <RolesAuditPage /> },
+      // Dirección de FE-05-006: el historial de roles vive en el visor de auditoría (FE-12-002).
+      { path: 'roles/auditoria', element: <Navigate to={roleHistoryPath('tenant')} replace /> },
       auditRoute,
       {
         path: 'notificaciones',

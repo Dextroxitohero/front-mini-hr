@@ -82,33 +82,6 @@ export interface PermissionCatalog {
   items: Permission[];
 }
 
-/**
- * Tipo de recurso por el que se filtra `GET /audit-events` (§11.2). La vista de FE-05-006 solo pide `role`, que cubre roles,
- * sus permisos y sus asignaciones.
- */
-export type AuditResourceType = 'role';
-
-/**
- * Evento de auditoría (§11.2). **Provisional**: el endpoint depende de 12-audit, que fijará la forma definitiva. No lleva
- * valores anteriores ni nuevos, cuerpos de petición ni datos personales; la UI tampoco muestra nada fuera de este tipo.
- */
-export interface AuditEvent {
-  id: OpaqueId;
-  occurredAt: IsoInstant;
-  actorId: OpaqueId;
-  /** Texto abierto: los nombres de acción son provisionales hasta 12-audit (ver `auditActionLabel`). */
-  action: string;
-  resourceType: string;
-  resourceId: OpaqueId;
-  tenantId: OpaqueId;
-  requestId: string;
-}
-
-/** Consulta de `GET /audit-events` (§11.2). El contrato no define `sort`: el orden lo decide el backend. */
-export interface AuditEventListParams extends Pick<PaginationParams, 'limit' | 'cursor'> {
-  resourceType: AuditResourceType;
-}
-
 /** Campos de orden permitidos en `GET /roles` (§11.2). */
 export type RoleSortField = 'name' | 'createdAt';
 
@@ -158,6 +131,7 @@ export const RBAC_PERMISSIONS = {
   roleAssignmentsCreate: 'role-assignments:create',
   roleAssignmentsDelete: 'role-assignments:delete',
   auditRead: 'audit:read',
+  platformAuditRead: 'platform-audit:read',
 } as const satisfies Record<string, PermissionKey>;
 
 /**
@@ -209,10 +183,13 @@ export function roleAssignmentsDeletePermission(scope: AuthorizationScope): Perm
 }
 
 /**
- * Permiso para ver la auditoría (`GET /audit-events`). `audit:read` existe solo en el ámbito tenant: no hay
- * `platform-audit:read`, y en `self` tampoco aplica.
+ * Permiso para ver la auditoría (`GET /audit-events`, §13.4): `audit:read` en tenant y `platform-audit:read` en plataforma; en
+ * `self` no aplica. Este módulo solo enlaza al visor: los tipos y los datos de la bitácora son de `@/modules/audit`.
  */
 export function auditReadPermission(scope: AuthorizationScope): PermissionKey | null {
+  if (scope === 'platform') {
+    return RBAC_PERMISSIONS.platformAuditRead;
+  }
   return scope === 'tenant' ? RBAC_PERMISSIONS.auditRead : null;
 }
 

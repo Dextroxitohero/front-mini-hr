@@ -17,7 +17,7 @@ import { visibleNavItems } from '../nav';
 const { superadmin: SUPERADMIN, tenantAdmin: TENANT_ADMIN, employee: EMPLOYEE } = MOCK_SESSIONS;
 
 const ALL_KEYS: string[] = [
-  // `audit:read` está en los dos módulos.
+  // Las de auditoría están en los dos módulos.
   ...new Set([...Object.values(RBAC_PERMISSIONS), ...Object.values(NOTIFICATIONS_PERMISSIONS), ...Object.values(AUDIT_PERMISSIONS)]),
 ];
 const PLATFORM_KEYS = ALL_KEYS.filter((key) => key.startsWith('platform-'));
@@ -61,7 +61,6 @@ type Respond = (session: Session) => Promise<AuthorizationContext>;
 function provideEffective(respond: Respond) {
   const effective = jest.fn(respond);
   const listRoles = jest.fn();
-  const listAuditEvents = jest.fn();
   const factory = provideRbacApi((session) => {
     const api = createMockRbacApi({ session });
     return {
@@ -71,13 +70,9 @@ function provideEffective(respond: Respond) {
         listRoles();
         return api.listRoles(...args);
       },
-      listAuditEvents: (...args) => {
-        listAuditEvents();
-        return api.listAuditEvents(...args);
-      },
     };
   });
-  return { effective, listRoles, listAuditEvents, factory };
+  return { effective, listRoles, factory };
 }
 
 const menu = () => screen.getByRole('navigation', { name: /^Navegación de/ });
@@ -352,10 +347,9 @@ describe('cambio de identidad', () => {
 describe('el filtro es solo UX: la página se protege sola', () => {
   it.each([
     ['/app/roles', TENANT_ADMIN, 'No tienes permiso'],
-    ['/app/roles/auditoria', TENANT_ADMIN, 'No tienes permiso para ver la auditoría.'],
     ['/admin/roles', SUPERADMIN, 'No tienes permiso'],
   ] as const)('URL directa a %s sin permiso: denegada y sin pedir datos', async (path, session, message) => {
-    const { listRoles, listAuditEvents } = provideEffective(async (current) => context(current, []));
+    const { listRoles } = provideEffective(async (current) => context(current, []));
     const { location } = renderAppRoutes({ initialPath: path, session });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
@@ -363,7 +357,6 @@ describe('el filtro es solo UX: la página se protege sola', () => {
     expect(within(menu()).queryByRole('link', { name: 'Roles' })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(listRoles).not.toHaveBeenCalled();
-    expect(listAuditEvents).not.toHaveBeenCalled();
   });
 });
 

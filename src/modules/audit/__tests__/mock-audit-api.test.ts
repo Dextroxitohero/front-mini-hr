@@ -85,7 +85,7 @@ describe('lista', () => {
     [{ resourceType: 'tenant' }, 'resourceType', 'invalid'],
     [{ actorId: 'a\u0000' }, 'actorId', 'invalid'],
     [{ actorId: 'x'.repeat(129) }, 'actorId', 'invalid'],
-    [{ resourceId: 'x'.repeat(257) }, 'resourceId', 'invalid'],
+    [{ resourceId: 'x'.repeat(258) }, 'resourceId', 'invalid'],
     [{ to: 'ayer' }, 'to', 'invalid'],
     [{ from: 'ayer' }, 'from', 'invalid'],
     [{ from: ago(1), to: ago(2) }, 'from', 'invalid'],

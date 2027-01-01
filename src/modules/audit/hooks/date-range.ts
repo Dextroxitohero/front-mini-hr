@@ -43,9 +43,9 @@ export type DateRange =
 export function resolveDateRange(
   { from, to }: { from?: CivilDate; to: CivilDate } | { from: CivilDate; to?: CivilDate },
   timeZone: IanaTimeZone,
-  now: Date,
+  today: CivilDate,
 ): DateRange {
-  const lastDay = to ?? civilDateInZone(toInstant(now), timeZone);
+  const lastDay = to ?? today;
   const firstDay = from ?? addDays(lastDay, 1 - AUDIT_DEFAULT_RANGE_DAYS);
   if (firstDay > lastDay) {
     return { issue: 'order' };

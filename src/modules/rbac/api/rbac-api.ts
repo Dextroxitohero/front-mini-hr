@@ -1,7 +1,5 @@
 import { apiClient, type ApiClient, type PaginatedResponse } from '@/shared/api';
 import type {
-  AuditEvent,
-  AuditEventListParams,
   AuthorizationContext,
   PermissionCatalog,
   Role,
@@ -71,17 +69,6 @@ export interface RbacApi {
    * Errores: `RBAC_LAST_ADMIN` (409), `NOT_FOUND`.
    */
   deleteRoleAssignment(input: RoleAssignmentInput, options?: RbacRequestOptions): Promise<void>;
-  /**
-   * `GET /api/v1/audit-events?resourceType=&limit&cursor` (`audit:read`, solo tenant), paginado por cursor (§6).
-   * **Dependiente de 12-audit**: mientras no exista, el Gateway puede responder `404` o `501`.
-   */
-  listAuditEvents(params: AuditEventListParams, options?: RbacRequestOptions): Promise<PaginatedResponse<AuditEvent>>;
-}
-
-/** Solo los campos del tipo: si el backend (o el mock) trajera otros, no llegan a la caché ni a la UI. */
-export function toAuditEvent(event: AuditEvent): AuditEvent {
-  const { id, occurredAt, actorId, action, resourceType, resourceId, tenantId, requestId } = event;
-  return { id, occurredAt, actorId, action, resourceType, resourceId, tenantId, requestId };
 }
 
 /** El id es opaco: se codifica para que nunca altere la ruta. */
@@ -127,10 +114,6 @@ export function createRestRbacApi(client: ApiClient = apiClient): RbacApi {
     },
     async deleteRoleAssignment({ membershipId, roleId }, { signal } = {}) {
       await client.delete(`/role-assignments/${encodeURIComponent(membershipId)}/${encodeURIComponent(roleId)}`, { signal });
-    },
-    async listAuditEvents({ resourceType, limit, cursor }, { signal } = {}) {
-      const { data } = await client.getPage<AuditEvent>('/audit-events', { limit, cursor }, { signal, query: { resourceType } });
-      return { items: data.items.map(toAuditEvent), page: data.page };
     },
   };
 }

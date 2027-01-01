@@ -6,7 +6,6 @@ import type { ApiErrorCode, ApiErrorEnvelope } from '@/shared/api';
 import type { MockRole } from '@/shared/auth';
 import {
   RBAC_ERROR_STATUS,
-  type AuditEvent,
   type Permission,
   type PermissionKey,
   type RbacErrorCode,
@@ -181,58 +180,6 @@ export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
   { membershipId: 'mock-membership-employee', roleId: 'role-tenant-employee', assignedAt: CREATED, assignedBy: 'mock-tenant-admin' },
   { membershipId: 'mock-membership-supervisor', roleId: 'role-tenant-supervisor', assignedAt: UPDATED, assignedBy: 'mock-tenant-admin' },
 ];
-
-/** Acciones de 12-audit (spec regla 3) y una que la UI no conoce, para ver que se muestra en crudo. */
-const AUDIT_MOCK_ACTIONS: readonly (readonly [action: string, resourceId: string])[] = [
-  ['role.create', 'role-tenant-supervisor'],
-  ['role.permissions.update', 'role-tenant-supervisor'],
-  ['role-assignment.create', 'role-tenant-supervisor'],
-  ['role.create', 'role-tenant-payroll'],
-  ['role.update', 'role-tenant-payroll'],
-  ['role-assignment.create', 'role-tenant-payroll'],
-  ['role-assignment.delete', 'role-tenant-payroll'],
-  ['role.delete', 'mock-role-deleted'],
-  ['role.archive', 'mock-role-deleted'],
-];
-
-function buildAuditEvents(count: number): readonly AuditEvent[] {
-  return Array.from({ length: count }, (_, index) => {
-    const [action, resourceId] = AUDIT_MOCK_ACTIONS[index % AUDIT_MOCK_ACTIONS.length]!;
-    const number = String(index + 1).padStart(3, '0');
-    return {
-      id: `mock-audit-${number}`,
-      occurredAt: new Date(Date.UTC(2026, 11, 1, 15, 0) + index * 7 * 3_600_000).toISOString(),
-      actorId: 'mock-tenant-admin',
-      action,
-      resourceType: 'role',
-      resourceId,
-      tenantId: MOCK_TENANT_ID,
-      requestId: `mock-req-${number}`,
-    };
-  });
-}
-
-function withOtherTenantEvent(events: readonly AuditEvent[]): readonly AuditEvent[] {
-  return [
-    ...events,
-    {
-      id: 'mock-audit-other-tenant',
-      occurredAt: UPDATED,
-      actorId: 'mock-other-tenant-admin',
-      action: 'role.create',
-      resourceType: 'role',
-      resourceId: 'role-other-tenant-auditor',
-      tenantId: MOCK_OTHER_TENANT_ID,
-      requestId: 'mock-req-other-tenant',
-    },
-  ];
-}
-
-/**
- * Eventos de auditoría mock (§11.2, forma provisional hasta 12-audit): más de una página del tenant mock y uno de otro
- * tenant que nunca debe verse. Son fijos: las mutaciones del mock no generan eventos. Llamadas puras, como `MOCK_ROLES`.
- */
-export const MOCK_AUDIT_EVENTS: readonly AuditEvent[] = /* @__PURE__ */ withOtherTenantEvent(/* @__PURE__ */ buildAuditEvents(27));
 
 /**
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el

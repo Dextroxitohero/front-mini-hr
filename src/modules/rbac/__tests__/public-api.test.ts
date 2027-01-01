@@ -18,6 +18,7 @@ describe('API pública de @/modules/rbac', () => {
       roleAssignmentsCreate: 'role-assignments:create',
       roleAssignmentsDelete: 'role-assignments:delete',
       auditRead: 'audit:read',
+      platformAuditRead: 'platform-audit:read',
     });
     expect(rbac.rolesReadPermission('tenant')).toBe('roles:read');
     expect(rbac.rolesReadPermission('self')).toBe('roles:read');
@@ -35,12 +36,9 @@ describe('API pública de @/modules/rbac', () => {
       expect(permission('tenant')).toMatch(/^role-assignments:/);
       expect(permission('platform')).toBeNull();
     }
-    // `audit:read` solo existe en tenant.
     expect(rbac.auditReadPermission('tenant')).toBe('audit:read');
-    expect(rbac.auditReadPermission('platform')).toBeNull();
+    expect(rbac.auditReadPermission('platform')).toBe('platform-audit:read');
     expect(rbac.auditReadPermission('self')).toBeNull();
-    expect(rbac.auditEventKeys.all).toEqual(['rbac-audit-events']);
-    expect(rbac.AUDIT_PAGE_SIZE).toBe(20);
     expect(rbac.ROLE_NAME_MAX_LENGTH).toBe(80);
     expect(rbac.ROLE_DESCRIPTION_MAX_LENGTH).toBe(500);
     expect(rbac.SYSTEM_ROLE_IMMUTABLE_MESSAGE).toBe('Los roles de sistema no se pueden editar ni eliminar.');
@@ -61,9 +59,7 @@ describe('API pública de @/modules/rbac', () => {
       rbac.useRolesList,
       rbac.RoleTypeBadge,
       rbac.RolesPage,
-      rbac.RolesAuditPage,
-      rbac.AuditEventsTable,
-      rbac.useAuditEvents,
+      rbac.roleHistoryPath,
       rbac.RolesTable,
       rbac.RoleForm,
       rbac.useCreateRole,

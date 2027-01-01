@@ -1,6 +1,6 @@
 # `src/modules/rbac` — 05-rbac (frontend)
 
-Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002), matriz de permisos (FE-05-003), asignación de roles a membresías (FE-05-004) y auditoría de cambios (FE-05-006). Contrato: `contracts/API.md` §11 (**`propuesto`**).
+Roles de sistema y personalizables (FE-05-001), acciones Editar/Eliminar por fila (FE-05-007), formulario de creación/edición de rol de tenant (FE-05-002), matriz de permisos (FE-05-003), asignación de roles a membresías (FE-05-004) y enlaces al historial de cambios (FE-05-006, FE-12-002). Contrato: `contracts/API.md` §11 (**`propuesto`**).
 Toda la autorización de la UI es **solo UX**: el backend valida cada petición (spec regla 1).
 
 ## Estructura
@@ -13,14 +13,14 @@ Toda la autorización de la UI es **solo UX**: el backend valida cada petición 
 | `mocks/` | `createMockRbacApi` (backend en memoria) y fixtures tipados, incluidos envelopes de error. |
 | `context/` | `RbacApiProvider` / `useRbacApi`: inyección del adaptador; `mock-availability.ts`: puerta de build del mock. |
 | `hooks/` | `useEffectivePermissions` (consulta `GET /permissions/effective`), `usePermissionsGate` (carga, error o contexto para una pantalla), `useRbacPermissionKeys` (claves del ámbito activo), `useRolesList` (`GET /roles`, cursor §6), `useCreateRole`, `useUpdateRole`/`useDeleteRole` (mutaciones; editar/eliminar rechazan roles `system` sin llamar al adaptador). |
-| `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `RolesAuditPage`. |
+| `pages/` | `RolesPage` (estados), `RolesTable` (`DataTable` + columna Acciones + `ConfirmDialog`), `paths.ts` (`roleHistoryPath`: el visor de auditoría filtrado). |
 | `components/RoleForm.tsx`, `components/role-form-validation.ts` | Formulario crear/editar (FE-05-002) con `FormField`; validación de cliente y mapeo de errores del servidor a campos. |
 
 `RbacApiProvider` se monta una sola vez por ámbito, por encima del layout y dentro de `RequireAccess`
 (`src/app/router/ProtectedArea.tsx`, FE-05-008): el menú y las páginas comparten adaptador y consulta de permisos. El menú
 filtra sus entradas por `permission` (`src/app/layouts/nav.ts`); es solo UX, cada página vuelve a comprobar el permiso.
 
-Rutas: `/app/roles` y `/app/roles/auditoria` (tenant, `tenant_admin`) y `/admin/roles` (plataforma, `superadmin`), detrás de
+Rutas: `/app/roles` (tenant, `tenant_admin`; `/app/roles/auditoria` redirige al visor de auditoría) y `/admin/roles` (plataforma, `superadmin`), detrás de
 `RequireAccess`. Dentro, la tabla exige el permiso de lectura de roles **del ámbito del contexto**
 (§11.2, ADR-008: claves únicas por ámbito): `roles:read` en tenant y `platform-roles:read` en plataforma
 (`rolesReadPermission(scope)`).
@@ -117,24 +117,19 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
 - **Errores** (`roleAssignmentErrorMessage`): texto propio para `RBAC_LAST_ADMIN`, `RBAC_PRIVILEGE_ESCALATION`,
   `RBAC_SCOPE_MISMATCH` y `NOT_FOUND`; `ErrorState` con folio, sin toast. El estado se descarta si cambia la sesión o la membresía.
 
-## Auditoría de roles (FE-05-006)
+## Historial de roles (FE-05-006, FE-12-002)
 
-- `/app/roles/auditoria` (`RolesAuditPage` → `AuditEventsTable`), solo en tenant: `audit:read` no existe en plataforma. Se
-  llega con «Ver auditoría» en `RolesPage`, visible solo con ese permiso; no hay entrada en el menú (decisión de FE-05-008).
-- **Dependiente de 12-audit**: `GET /audit-events?resourceType=role&limit&cursor` no existe todavía. La forma de `AuditEvent`
-  y los nombres de acción (`auditActionLabel`) son provisionales; una acción desconocida se muestra en crudo. Si el Gateway
-  responde `404` o `501`, también con filas ya cargadas → «Auditoría no disponible», sin filas ni «Reintentar».
-- **Falla cerrada**: sin `audit:read` confirmado, o sin un tenant que coincida en la sesión y en el contexto efectivo, la tabla
-  no se monta y no se pide la lista. Un `403` de la lista (por `status` o por `code`) borra de la caché las
-  páginas ya cargadas y no se reintenta: ni un error posterior ni una cancelación las recuperan, solo una respuesta correcta.
-- **Datos**: solo los 8 campos del tipo; REST y mock descartan cualquier otro antes de la caché (`toAuditEvent`). `actorId` y `resourceId`
-  se muestran tal cual. `useAuditEvents` descarta los eventos de otro `tenantId` (defensa en profundidad) y los `id`
-  repetidos entre páginas.
-- **Paginación**: al cargar más, el foco va a la primera fila nueva (o al contenedor si no hay ninguna) y se anuncia cuántas
-  son; el anuncio se borra al empezar una recarga o con un `403`. Al reintentar con filas cargadas se muestra la carga, y un segundo clic reutiliza la petición en curso.
-- **Zona horaria (provisional)**: la sesión aún no trae `timeZone`. `useSessionTimeZone` usa la del navegador (UTC si no es un
-  identificador IANA válido) y la vista indica cuál se aplica. Es el único punto que cambiar cuando la sesión la incluya.
-- El mock trae eventos fijos (`MOCK_AUDIT_EVENTS`): crear o editar roles en el mock no añade eventos.
+- La vista propia de FE-05-006 ya no existe: la bitácora, sus tipos (`AuditEvent` de §13.1), su mock y sus estados son de
+  `src/modules/audit`. `/app/roles/auditoria` **redirige** al visor, `/app/auditoria?resourceType=role`, para no romper enlaces.
+- `RoleHistoryLink` enlaza al visor desde dos sitios: «Ver auditoría» en la cabecera de `RolesPage` (todos los roles) y «Historial» en
+  `RolePermissionsPanel`, el detalle de un rol (`resourceType=role` y su `resourceId`).
+- Solo aparece con el permiso de lectura de auditoría del ámbito (`auditReadPermission`): `audit:read` en tenant, que lleva a
+  `/app/auditoria`, y `platform-audit:read` en plataforma, que lleva a `/admin/auditoria`. El visor lo vuelve a comprobar. Los dos
+  ámbitos tienen además la entrada «Auditoría» en el menú.
+- §13.2 admite un solo `resourceType` por consulta: el visor alterna entre «Roles» y «Asignaciones de rol». El id de una asignación es
+  `membershipId/roleId`, así que el historial de un rol no incluye sus asignaciones.
+- **Zona horaria (provisional)**: la sesión aún no trae `timeZone`. `useSessionTimeZone`, que usan los demás módulos, da la del
+  navegador (UTC si no es un identificador IANA válido). Es el único punto que cambiar cuando la sesión la incluya.
 
 ## Mock vs real
 
@@ -160,7 +155,7 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
 | Rol de sesión | Contexto | Permisos |
 |---|---|---|
 | `tenant_admin` | `tenant` | `roles:read`, `permissions:read`, `roles:update`, `roles:delete`, `roles:create`, `role-assignments:read`/`create`/`delete`, `audit:read`, `notifications:read`/`retry` |
-| `superadmin` | `platform` | `platform-roles:read`, `platform-permissions:read` (solo roles/catálogo de plataforma) |
+| `superadmin` | `platform` | `platform-roles:read`, `platform-permissions:read`, `platform-audit:read` (solo datos de plataforma) |
 | `employee` | `self` | ninguno |
 
 ## Formulario de rol de tenant (FE-05-002)

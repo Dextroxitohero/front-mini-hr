@@ -65,8 +65,8 @@ export interface ParsedAuditFilters {
   period: { firstDay: CivilDate; lastDay: CivilDate } | null;
 }
 
-/** Valida los valores de la URL o del formulario. Uno vacío cuenta como ausente. */
-export function parseAuditFilters(raw: AuditFilterValues, timeZone: IanaTimeZone, now: Date): ParsedAuditFilters {
+/** Valida los valores de la URL o del formulario. Uno vacío cuenta como ausente. `today` es la fecha actual en `timeZone`. */
+export function parseAuditFilters(raw: AuditFilterValues, timeZone: IanaTimeZone, today: CivilDate): ParsedAuditFilters {
   const values: AuditFilterValues = {};
   const issues: AuditFilterIssues = {};
   for (const name of AUDIT_FILTER_NAMES) {
@@ -85,7 +85,7 @@ export function parseAuditFilters(raw: AuditFilterValues, timeZone: IanaTimeZone
   if (from === undefined && to === undefined) {
     return { values, issues, params, period: null };
   }
-  const range = resolveDateRange({ from, to } as { from: CivilDate; to?: CivilDate }, timeZone, now);
+  const range = resolveDateRange({ from, to } as { from: CivilDate; to?: CivilDate }, timeZone, today);
   if (range.issue) {
     // El periodo no vale en conjunto: se ignoran los dos extremos que se hayan indicado.
     const message = RANGE_MESSAGES[range.issue];

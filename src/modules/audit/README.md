@@ -14,6 +14,10 @@ Visor de la bitácora (FE-12-001) según `contracts/API.md` §13 (`propuesto`) y
 - **Fechas**: `from` y `to` son fechas civiles (`YYYY-MM-DD`), ambas incluidas, en la zona de la sesión (`useSessionTimeZone`). A la
   API van como el inicio del día `from` (inclusivo) y el inicio del día siguiente a `to` (exclusivo, §13.2). Sin fechas no se envían y el servidor aplica los últimos 30 días; con
   una sola, el cliente completa la otra (hasta hoy, o los 30 días que acaban en `to`). Máximo 366 días.
+- **«Hoy»** (`useToday`) es la fecha actual en la zona de la sesión y cambia a medianoche, también con la página abierta: un «Desde» sin
+  «Hasta» pasa a incluir el día nuevo y la lista se vuelve a pedir. Entre medias la consulta no cambia.
+- **Historial de roles** (FE-12-002): con `resourceType` `role` o `role-assignment`, `RoleHistoryNav` alterna entre los dos, porque
+  §13.2 admite uno por consulta. Se llega desde `/app/roles` y `/admin/roles`. Sesiones (D-2) y tarifas (D-13) no tienen UI todavía.
 - **Sin valores**: `parse.ts` copia solo los campos de §13.1; de cada cambio, `field` y `change`. Un `change` desconocido se
   muestra como «Otro cambio», sin el texto recibido.
 - **Catálogo** (`components/labels.ts`, `api/types.ts`): una acción, un tipo de recurso o un resultado que no se conocen se muestran

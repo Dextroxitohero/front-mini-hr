@@ -1,0 +1,116 @@
+import { screen, within } from '@testing-library/react';
+import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-routes';
+import { EVENT, findTable, forbidden, mockApi, renderAudit, rows, unauthenticated, unavailable } from '@/modules/audit/__tests__/helpers';
+import { MOCK_SESSIONS, type Session } from '@/shared/auth';
+import { roleHistoryPath } from '..';
+import { createMockRbacApi, deriveAuthorizationContext } from '../mocks';
+
+const { tenantAdmin: TENANT, superadmin: PLATFORM } = MOCK_SESSIONS;
+const OLD_PATH = '/app/roles/auditoria';
+const HISTORY = '/app/auditoria?resourceType=role';
+
+/** Sin `permissions`, los del mock. */
+function provide(permissions?: string[]) {
+  provideRbacApi((session) => {
+    const api = createMockRbacApi({ session });
+    if (permissions) {
+      jest.spyOn(api, 'getEffectivePermissions').mockResolvedValue({ ...deriveAuthorizationContext(session!), permissions });
+    }
+    return api;
+  });
+}
+
+const main = () => within(screen.getByRole('main'));
+
+describe('enlaces al historial', () => {
+  it('el id del rol se codifica en la dirección', () => {
+    expect(roleHistoryPath('tenant', 'a/b&c=d')).toBe('/app/auditoria?resourceType=role&resourceId=a%2Fb%26c%3Dd');
+  });
+
+  it.each<[string, Session, string, string, string]>([
+    ['tenant', TENANT, '/app', 'Nómina', 'role-tenant-payroll'],
+    ['plataforma', PLATFORM, '/admin', 'SuperAdmin', 'role-platform-superadmin'],
+  ])('%s: «Historial» del detalle abre el visor filtrado por ese rol', async (_scope, session, base, name, roleId) => {
+    provide();
+    const own = { ...EVENT, tenantId: session.tenantId, resourceId: roleId };
+    const { api, list } = mockApi([own, { ...own, id: 'evt-2', resourceId: 'otro-rol' }], session);
+    const { user, location } = renderAudit(api, `${base}/roles`, { session });
+    expect(await main().findByRole('link', { name: 'Ver auditoría' })).toHaveAttribute('href', `${base}/auditoria?resourceType=role`);
+    expect(main().queryByRole('link', { name: 'Historial' })).not.toBeInTheDocument();
+
+    await user.click(await main().findByRole('button', { name: new RegExp(`permisos.*${name}`, 'i') }));
+    const panel = await screen.findByRole('region', { name: `Permisos del rol «${name}»` });
+    await user.click(within(panel).getByRole('link', { name: 'Historial' }));
+
+    expect(location.current).toMatchObject({ pathname: `${base}/auditoria`, search: `?resourceType=role&resourceId=${roleId}` });
+    expect(rows(await findTable())).toHaveLength(1);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith({ resourceType: 'role', resourceId: roleId, limit: 20 }, expect.anything());
+    expect(main().getByLabelText('Recurso (id)')).toHaveValue(roleId);
+  });
+
+  it.each<[string, Session, string, string[]]>([
+    ['tenant', TENANT, '/app/roles', ['roles:read', 'permissions:read', 'audit:export', 'platform-audit:read']],
+    ['plataforma', PLATFORM, '/admin/roles', ['platform-roles:read', 'platform-permissions:read', 'audit:read']],
+  ])('%s: sin el permiso de lectura de su ámbito no aparecen', async (_scope, session, path, permissions) => {
+    provide(permissions);
+    const { user } = renderAppRoutes({ initialPath: path, session });
+    await user.click((await main().findAllByRole('button', { name: /permisos/i }))[0]!);
+    await screen.findByRole('region', { name: /^Permisos del rol/ });
+    expect(main().queryByRole('link')).not.toBeInTheDocument();
+  });
+});
+
+describe(`${OLD_PATH} (FE-05-006)`, () => {
+  it('redirige al historial de roles sin dejar la dirección antigua en el historial del navegador', async () => {
+    provide();
+    const { api, list } = mockApi([EVENT, { ...EVENT, id: 'evt-2', resourceType: 'audit-export' }]);
+    const { location } = renderAudit(api, OLD_PATH);
+    expect(rows(await findTable())).toHaveLength(1);
+    expect(`${location.current?.pathname}${location.current?.search}`).toBe(HISTORY);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith({ resourceType: 'role', limit: 20 }, expect.anything());
+  });
+
+  it('carga y vacío', async () => {
+    provide();
+    const { api, list } = mockApi([]);
+    let respond!: () => void;
+    list.mockReturnValueOnce(
+      new Promise((resolve) => (respond = () => resolve({ items: [], page: { limit: 20, nextCursor: null, hasMore: false } }))),
+    );
+    renderAudit(api, OLD_PATH);
+    expect(await screen.findByText('Cargando eventos de auditoría…')).toBeInTheDocument();
+    respond();
+    expect(await screen.findByText('Ningún evento coincide con los filtros')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['401', unauthenticated(), 'Tu sesión no es válida'],
+    ['403', forbidden(), 'No tienes permiso para ver la auditoría.'],
+    ['503', unavailable(), 'Servicio de auditoría no disponible'],
+  ])('%s', async (_status, error, text) => {
+    provide();
+    const { api, list } = mockApi([EVENT]);
+    list.mockRejectedValue(error);
+    renderAudit(api, OLD_PATH);
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('sin audit:read: acceso restringido y no se pide nada', async () => {
+    provide(['roles:read']);
+    const { api, list } = mockApi([EVENT]);
+    renderAudit(api, OLD_PATH);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No tienes permiso para ver la auditoría.');
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it.each(['superadmin', 'employee'] as const)('%s no puede entrar', async (id) => {
+    provide();
+    const { api, list } = mockApi([EVENT]);
+    renderAudit(api, OLD_PATH, { session: MOCK_SESSIONS[id] });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso restringido');
+    expect(list).not.toHaveBeenCalled();
+  });
+});

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { formatCivilDate } from '@/shared/datetime';
 import { AuditFilters } from '../components/AuditFilters';
 import { AuditReadGate } from '../components/AuditReadGate';
+import { RoleHistoryNav } from '../components/RoleHistoryNav';
 import { AUDIT_DEFAULT_RANGE_DAYS } from '../api/types';
 import { AUDIT_FILTER_NAMES, FILTER_LABELS, type AuditFilterIssues } from '../hooks/audit-filters';
 import { useAuditFilters } from '../hooks/useAuditFilters';
@@ -43,6 +44,7 @@ export function AuditLogPage() {
         <p className="text-sm text-muted-foreground">Quién hizo qué, sobre qué recurso y con qué resultado.</p>
       </header>
       <AuditReadGate focusTarget={headingRef}>
+        <RoleHistoryNav filters={values} />
         <AuditFilters filters={values} hasIgnored={Object.keys(issues).length > 0} onApply={apply} onClear={clear} />
         <IgnoredFilters issues={issues} />
         <p className="text-sm text-muted-foreground">
@@ -50,7 +52,8 @@ export function AuditLogPage() {
             ? `Periodo: del ${formatCivilDate(period.firstDay)} al ${formatCivilDate(period.lastDay)}.`
             : `Periodo: últimos ${AUDIT_DEFAULT_RANGE_DAYS} días.`}
         </p>
-        <AuditLogTable key={search} params={params} search={search} />
+        {/* Sin «Hasta», el último día avanza a medianoche: es otra lista con los mismos filtros. */}
+        <AuditLogTable key={`${search} ${period?.lastDay ?? ''}`} params={params} search={search} />
       </AuditReadGate>
     </div>
   );

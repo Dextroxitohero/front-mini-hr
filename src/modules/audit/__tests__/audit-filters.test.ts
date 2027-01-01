@@ -1,9 +1,10 @@
+import { civilDateInZone } from '@/shared/datetime';
 import { auditSearch, parseAuditFilters, readAuditSearch, type AuditFilterValues } from '../hooks/audit-filters';
 
 const MX = 'America/Mexico_City';
 /** En México todavía es 31 de diciembre. */
-const NOW = new Date('2027-01-01T03:00:00.000Z');
-const parse = (raw: AuditFilterValues, timeZone = MX) => parseAuditFilters(raw, timeZone, NOW);
+const NOW = '2027-01-01T03:00:00.000Z';
+const parse = (raw: AuditFilterValues, timeZone = MX) => parseAuditFilters(raw, timeZone, civilDateInZone(NOW, timeZone));
 
 describe('periodo', () => {
   it('sin fechas no envía from ni to', () => {
@@ -92,10 +93,10 @@ describe('demás filtros', () => {
       values: { actorId: 'usr-1', action: 'role.create', resourceType: 'role', outcome: 'succeeded' },
       issues: {},
     });
-    const invalid = parse({ actorId: 'a\u0007b', resourceId: 'x'.repeat(257), action: 'constructor', resourceType: 'x', outcome: 'x' });
+    const invalid = parse({ actorId: 'a\u0007b', resourceId: 'x'.repeat(258), action: 'constructor', resourceType: 'x', outcome: 'x' });
     expect(invalid.params).toEqual({});
     expect(Object.keys(invalid.issues)).toEqual(['actorId', 'resourceType', 'resourceId', 'action', 'outcome']);
-    expect(parse({ actorId: 'x'.repeat(128), resourceId: 'x'.repeat(256) }).issues).toEqual({});
+    expect(parse({ actorId: 'x'.repeat(128), resourceId: 'x'.repeat(257) }).issues).toEqual({});
     expect(parse({ actorId: 'x'.repeat(129) }).issues).toEqual({ actorId: expect.stringContaining('128') });
   });
 

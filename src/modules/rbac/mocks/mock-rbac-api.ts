@@ -13,12 +13,11 @@ import {
   type PaginatedResponse,
 } from '@/shared/api';
 import type { Session } from '@/shared/auth';
-import { toAuditEvent, type RbacApi, type RbacRequestOptions } from '../api/rbac-api';
+import type { RbacApi, RbacRequestOptions } from '../api/rbac-api';
 import {
   RBAC_ERROR_STATUS,
   ROLE_DESCRIPTION_MAX_LENGTH,
   ROLE_NAME_MAX_LENGTH,
-  auditReadPermission,
   permissionsReadPermission,
   roleAssignmentsCreatePermission,
   roleAssignmentsDeletePermission,
@@ -27,7 +26,6 @@ import {
   rolesDeletePermission,
   rolesReadPermission,
   rolesUpdatePermission,
-  type AuditEvent,
   type AuthorizationContext,
   type PermissionKey,
   type Role,
@@ -36,7 +34,6 @@ import {
   type RoleUpdateInput,
 } from '../api/types';
 import {
-  MOCK_AUDIT_EVENTS,
   MOCK_EFFECTIVE_PERMISSIONS,
   MOCK_MEMBERSHIPS,
   MOCK_PERMISSIONS,
@@ -73,8 +70,6 @@ export interface MockRbacApiOptions {
   assignments?: readonly RoleAssignment[];
   /** Membresías conocidas por el "servidor" (por defecto `MOCK_MEMBERSHIPS`); otra → `404 NOT_FOUND`. */
   memberships?: readonly MockMembership[];
-  /** Eventos de auditoría (por defecto `MOCK_AUDIT_EVENTS`). Las mutaciones del mock no añaden ninguno. */
-  auditEvents?: readonly AuditEvent[];
   /** Fuerza un error en una o varias operaciones. */
   failures?: Partial<Record<RbacMockOperation, RbacMockFailure>>;
 }
@@ -214,7 +209,6 @@ export function createMockRbacApi({
   roles: initialRoles = MOCK_ROLES,
   assignments: initialAssignments = MOCK_ROLE_ASSIGNMENTS,
   memberships = MOCK_MEMBERSHIPS,
-  auditEvents = MOCK_AUDIT_EVENTS,
   failures = {},
 }: MockRbacApiOptions): RbacApi {
   // Estado en memoria de esta instancia (el "servidor" simulado).
@@ -478,17 +472,6 @@ export function createMockRbacApi({
         throw createMockError({ status: RBAC_ERROR_STATUS.RBAC_LAST_ADMIN, code: 'RBAC_LAST_ADMIN' });
       }
       assignments = assignments.filter((item) => !isTarget(item));
-    },
-
-    async listAuditEvents({ resourceType, limit, cursor }, options = {}) {
-      const context = await begin('listAuditEvents', options);
-      requirePermission(context, auditReadPermission(context.scope));
-      // Lo más reciente primero, con desempate por id (§6). Solo eventos del tenant de la sesión.
-      const visible = auditEvents
-        .filter((event) => event.tenantId === context.tenantId && event.resourceType === resourceType)
-        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
-      const { items, page } = paginate(visible, { limit, cursor });
-      return { items: items.map(toAuditEvent), page };
     },
   };
 }

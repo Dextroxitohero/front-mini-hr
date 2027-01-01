@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { createTestQueryClient, renderWithQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, SessionProvider } from '@/shared/auth';
-import { MembershipRolesPanel, RbacApiProvider, RolesAuditPage, RolesPage, effectivePermissionsKey, type AuthorizationContext } from '..';
+import { MembershipRolesPanel, RbacApiProvider, RolesPage, effectivePermissionsKey, type AuthorizationContext } from '..';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
 import { MOCK_TENANT_ROLES, createMockError, createMockRbacApi, deriveAuthorizationContext } from '../mocks';
 
@@ -28,7 +28,6 @@ function setup() {
     .mockImplementation(() => new Promise((resolve, reject) => pending.push({ resolve, reject })));
   jest.spyOn(api, 'listRoles');
   jest.spyOn(api, 'listRoleAssignments');
-  jest.spyOn(api, 'listAuditEvents');
   const queryClient = createTestQueryClient();
   // Como en la app: montar otro panel no repite una respuesta reciente; solo la invalidación la vuelve a pedir.
   queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, staleTime: 30_000 } });
@@ -76,17 +75,6 @@ const SCREENS = [
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Nuevo rol' })).not.toBeInTheDocument();
       expect(api.listRoles).not.toHaveBeenCalled();
-    },
-  },
-  {
-    name: 'RolesAuditPage',
-    ui: <MemoryRouter><RolesAuditPage /></MemoryRouter>,
-    denied: 'No tienes permiso para ver la auditoría.',
-    expectContent: () => screen.findByRole('table', { name: 'Cambios de roles, permisos y asignaciones' }),
-    expectNoAccess: ({ api }: Setup) => {
-      expect(screen.queryByRole('table')).not.toBeInTheDocument();
-      expect(screen.queryByRole('group', { name: 'Eventos de auditoría' })).not.toBeInTheDocument();
-      expect(api.listAuditEvents).not.toHaveBeenCalled();
     },
   },
   {
@@ -203,7 +191,7 @@ describe.each(SCREENS)('$name: «Reintentar» (FE-05-005-FIX3 L-4)', ({ name, ui
   const focusTarget = () =>
     name === 'MembershipRolesPanel'
       ? screen.getByRole('group', { name: 'Roles de Nora Gil' })
-      : screen.getByRole('heading', { level: 1, name: name === 'RolesPage' ? 'Roles' : 'Auditoría de roles' });
+      : screen.getByRole('heading', { level: 1, name: 'Roles' });
   const fails = (ctx: Setup, index: number) =>
     ctx.reject(index, createMockError({ status: 500, code: 'INTERNAL_ERROR', requestId: `req-${index}` }));
 

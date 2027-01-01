@@ -30,7 +30,7 @@ const TENANT_TEMPLATES: readonly Template[] = [
   {
     action: 'role-assignment.create',
     resourceType: 'role-assignment',
-    resourceId: 'mock-membership-supervisor',
+    resourceId: 'mock-membership-supervisor/role-tenant-supervisor',
     companyId: 'mock-company-norte',
     changes: [{ field: 'roleId', change: 'set' }],
   },
@@ -47,7 +47,7 @@ const TENANT_TEMPLATES: readonly Template[] = [
     resourceId: 'mock-tenant-admin',
     changes: [{ field: 'welcome/email', change: 'updated' }],
   },
-  { action: 'role-assignment.delete', resourceType: 'role-assignment', resourceId: 'mock-membership-new' },
+  { action: 'role-assignment.delete', resourceType: 'role-assignment', resourceId: 'mock-membership-new/role-tenant-payroll' },
   { action: 'role.delete', resourceType: 'role', resourceId: 'role-tenant-admin', outcome: 'denied', reason: 'role_immutable' },
   { action: 'role.create', resourceType: 'role', resourceId: 'role-tenant-payroll', changes: [{ field: 'name', change: 'set' }] },
   { action: 'role.archive', resourceType: 'role', resourceId: 'role-tenant-payroll' },

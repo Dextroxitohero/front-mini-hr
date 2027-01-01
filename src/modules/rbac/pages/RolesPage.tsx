@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { History, Plus } from 'lucide-react';
-import { Link } from 'react-router';
+import { Plus } from 'lucide-react';
 import { Can, usePermission } from '@/shared/auth';
 import { Button } from '@/shared/ui/components/button';
 import { AccessDeniedState, LoadingState } from '@/shared/ui/states';
@@ -9,13 +8,13 @@ import { MembershipRolesSection } from '../components/MembershipRolesSection';
 import { PermissionsErrorState } from '../components/PermissionsErrorState';
 import { RoleForm } from '../components/RoleForm';
 import type { RoleFormValues } from '../components/role-form-validation';
+import { RoleHistoryLink } from '../components/RoleHistoryLink';
 import { RolePermissionsPanel } from '../components/RolePermissionsPanel';
 import { useMembershipOptions } from '../context/membership-options-context';
 import { usePermissionsGate } from '../hooks/usePermissionsGate';
 import { useRbacPermissionKeys } from '../hooks/useRbacPermissionKeys';
 import { isRoleMutable } from '../hooks/useRoleMutations';
 import { useSessionIdentity } from '../hooks/useSessionIdentity';
-import { ROLES_AUDIT_PATH } from './paths';
 import { RolesTable } from './RolesTable';
 
 /** Panel abierto: crear, editar un rol concreto o ver/editar sus permisos (FE-05-003). */
@@ -40,8 +39,8 @@ const panelKey = (target: FormTarget) => (target.mode === 'create' ? 'create' : 
  * (`roles:read` en tenant, `platform-roles:read` en plataforma, §11.2). Crear/Editar/Eliminar dependen de
  * `roles:create`/`roles:update`/`roles:delete`; §11 no define claves de plataforma para ellos, así que en
  * plataforma la pantalla es de solo lectura. La asignación de roles a membresías (FE-05-004) exige
- * `role-assignments:read` y que haya membresías que elegir. «Ver auditoría» (FE-05-006) exige `audit:read`, que solo existe
- * en tenant. Todo es control de UX: el backend autoriza cada petición.
+ * `role-assignments:read` y que haya membresías que elegir. «Ver auditoría» abre el visor de 12-audit y exige
+ * `audit:read` o `platform-audit:read` (FE-12-002). Todo es control de UX: el backend autoriza cada petición.
  */
 export function RolesPage() {
   const effective = usePermissionsGate();
@@ -159,14 +158,7 @@ export function RolesPage() {
           <p className="text-sm text-muted-foreground">Roles de sistema (protegidos) y roles personalizados de tu ámbito.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Can permission={keys.auditRead}>
-            <Button asChild variant="outline">
-              <Link to={ROLES_AUDIT_PATH}>
-                <History aria-hidden="true" />
-                Ver auditoría
-              </Link>
-            </Button>
-          </Can>
+          <RoleHistoryLink>Ver auditoría</RoleHistoryLink>
           {headerAction}
         </div>
       </header>

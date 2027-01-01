@@ -83,8 +83,8 @@ export interface AuditEventListParams extends AuditEventFilters, PaginationParam
 
 /** Límites de la validación de §13.2. */
 export const AUDIT_ID_MAX_LENGTH = 128;
-/** El id de una asignación compone dos ids. */
-export const AUDIT_RESOURCE_ID_MAX_LENGTH = 256;
+/** El id de una asignación compone dos ids y `/` (`membershipId/roleId`). */
+export const AUDIT_RESOURCE_ID_MAX_LENGTH = 2 * AUDIT_ID_MAX_LENGTH + 1;
 export const AUDIT_DEFAULT_RANGE_DAYS = 30;
 export const AUDIT_MAX_RANGE_DAYS = 366;
 

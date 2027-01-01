@@ -25,29 +25,6 @@ export function actionLabel(action: string): string {
   }
 }
 
-/**
- * Etiquetas de las acciones de auditoría de roles. Los nombres son los de 12-audit (spec regla 3, D-12):
- * `<recurso>.<verbo>` en presente.
- */
-const AUDIT_ACTION_LABELS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
-  ['role.create', 'Rol creado'],
-  ['role.update', 'Rol editado'],
-  ['role.delete', 'Rol eliminado'],
-  ['role.permissions.update', 'Permisos del rol reemplazados'],
-  ['role-assignment.create', 'Rol asignado'],
-  ['role-assignment.delete', 'Asignación de rol revocada'],
-]);
-
-/** Etiqueta de una acción de auditoría; una desconocida se muestra tal cual. */
-export function auditActionLabel(action: string): string {
-  return AUDIT_ACTION_LABELS.get(action) ?? action;
-}
-
-/** Etiqueta del tipo de recurso de un evento; uno desconocido se muestra tal cual. */
-export function auditResourceTypeLabel(resourceType: string): string {
-  return resourceType === 'role' ? 'Rol' : resourceType;
-}
-
 export const ROLE_SCOPE_LABELS: Readonly<Record<RoleScope, string>> = {
   platform: 'Plataforma',
   tenant: 'Tenant',

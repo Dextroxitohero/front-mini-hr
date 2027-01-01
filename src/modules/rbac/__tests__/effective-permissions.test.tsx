@@ -47,7 +47,7 @@ describe('permisos efectivos del módulo en usePermission/<Can> (FE-05-005)', ()
     expect(await screen.findByText('Roles de plataforma')).toBeInTheDocument();
     expect(screen.queryByText('Crear rol')).not.toBeInTheDocument();
     expect(keys()).toEqual({
-      auditRead: null,
+      auditRead: 'platform-audit:read',
       rolesRead: 'platform-roles:read',
       permissionsRead: 'platform-permissions:read',
       rolesCreate: null,

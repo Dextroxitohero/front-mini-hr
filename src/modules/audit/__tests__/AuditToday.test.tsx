@@ -1,0 +1,82 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { provideRbacApi } from '@/app/__tests__/render-app-routes';
+import { createMockRbacApi } from '@/modules/rbac/mocks';
+import { LOG, findTable, main, mockApi, mockBrowserTimeZone, renderAudit } from './helpers';
+
+/** 23:58 del 15 de diciembre en México; en UTC ya es 16. */
+const BEFORE_MIDNIGHT = new Date('2026-12-16T05:58:00.000Z');
+const AFTER_MIDNIGHT = new Date('2026-12-16T06:00:30.000Z');
+
+beforeEach(() => {
+  // El reloj avanza también en tiempo real: lo necesitan `userEvent` y las esperas.
+  jest.useFakeTimers({ now: BEFORE_MIDNIGHT, advanceTimers: true });
+  mockBrowserTimeZone('America/Mexico_City');
+  provideRbacApi((session) => createMockRbacApi({ session }));
+});
+afterEach(() => jest.useRealTimers());
+
+const from = () => main().getByLabelText('Desde');
+const apply = () => main().getByRole('button', { name: 'Aplicar filtros' });
+
+it('tras la medianoche se acepta «Desde» = hoy, aunque la página no se haya enterado aún del cambio', async () => {
+  const { api, list } = mockApi();
+  const { user, location } = renderAudit(api);
+  await findTable();
+  fireEvent.change(from(), { target: { value: '2026-12-16' } });
+  await user.click(apply());
+  expect(from()).toHaveAccessibleDescription(/no puede ser posterior/);
+
+  // Cambia la hora sin disparar temporizadores.
+  jest.setSystemTime(AFTER_MIDNIGHT);
+  await user.click(apply());
+  expect(from()).toBeValid();
+  expect(location.current?.search).toBe('?from=2026-12-16');
+  expect(screen.getByText('Periodo: del 16 dic 2026 al 16 dic 2026.')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(list).toHaveBeenLastCalledWith(
+      { from: '2026-12-16T06:00:00.000Z', to: '2026-12-17T06:00:00.000Z', limit: 20 },
+      expect.anything(),
+    ),
+  );
+});
+
+it.each([
+  ['con la página abierta', () => jest.advanceTimersByTime(180_000)],
+  [
+    'al volver a la pestaña',
+    () => {
+      jest.setSystemTime(AFTER_MIDNIGHT);
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+  ],
+])('«Desde» sin «Hasta» incluye el día nuevo %s; antes, la consulta no cambia', async (_label, passMidnight) => {
+  const { api, list } = mockApi();
+  renderAudit(api, `${LOG}?from=2026-12-10`);
+  await findTable();
+  act(() => void jest.advanceTimersByTime(61_000));
+  fireEvent.change(from(), { target: { value: '2026-12-11' } });
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(list).toHaveBeenCalledWith(
+    { from: '2026-12-10T06:00:00.000Z', to: '2026-12-16T06:00:00.000Z', limit: 20 },
+    expect.anything(),
+  );
+
+  act(() => void passMidnight());
+  expect(screen.getByText('Periodo: del 10 dic 2026 al 16 dic 2026.')).toBeInTheDocument();
+  // Lo escrito sin aplicar se conserva.
+  expect(from()).toHaveValue('2026-12-11');
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(list).toHaveBeenLastCalledWith(
+    { from: '2026-12-10T06:00:00.000Z', to: '2026-12-17T06:00:00.000Z', limit: 20 },
+    expect.anything(),
+  );
+});
+
+it('sin fechas, o con «Hasta», el cambio de día no vuelve a pedir la lista', async () => {
+  const { api, list } = mockApi();
+  renderAudit(api, `${LOG}?from=2026-12-10&to=2026-12-15`);
+  await findTable();
+  act(() => void jest.advanceTimersByTime(180_000));
+  expect(screen.getByText('Periodo: del 10 dic 2026 al 15 dic 2026.')).toBeInTheDocument();
+  expect(list).toHaveBeenCalledTimes(1);
+});
