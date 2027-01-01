@@ -5,7 +5,8 @@ import { createApiClient, type ApiClient, type ApiClientOptions, type FetchLike 
  * como una cadena JSON, y así se conservan su URL, su folio, su timeout y sus errores (§5). Una respuesta correcta que no sea
  * `text/csv` acaba en `INVALID_RESPONSE`.
  *
- * Cuando ADR-004 defina las cabeceras de sesión de `apiClient`, este cliente necesita las mismas (`getSessionHeaders`).
+ * `apiClient` no exporta su configuración, y hoy usa la de por defecto, igual que este. Si ADR-004 le da opciones (cabeceras de
+ * sesión, credenciales), este cliente necesita las mismas: `csv-client-config.test.ts` falla si dejan de coincidir.
  */
 export function createCsvClient(options: ApiClientOptions = {}): ApiClient {
   const send: FetchLike = options.fetch ?? ((input, init) => globalThis.fetch(input, init));

@@ -41,7 +41,12 @@ describe('deriveAuthorizationContext (provisional hasta ADR-004)', () => {
     const context = deriveAuthorizationContext(MOCK_SESSIONS.superadmin);
     expect(context.scope).toBe('platform');
     expect(context.tenantId).toBeNull();
-    expect(context.permissions).toEqual(['platform-roles:read', 'platform-permissions:read', 'platform-audit:read']);
+    expect(context.permissions).toEqual([
+      'platform-roles:read',
+      'platform-permissions:read',
+      'platform-audit:read',
+      'platform-audit:export',
+    ]);
     expect(context.permissions).not.toContain('roles:read');
     expect(context.permissions).not.toContain('permissions:read');
   });

@@ -1,22 +1,31 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { provideRbacApi, type RenderAppRoutesOptions } from '@/app/__tests__/render-app-routes';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
 import { createTestQueryClient } from '@/shared/api/query/testing';
 import { MOCK_SESSIONS, useSession, type Session } from '@/shared/auth';
 import { notify } from '@/shared/ui/toast';
+import { useNavigate } from 'react-router';
 import type { AuditApi } from '..';
+import { auditDetailKey } from '../api/query-keys';
 import {
   ACTOR,
   EVENT,
   LOG,
   SESSION,
+  build,
   cached,
   failure,
   findTable,
+  forbidden,
+  lastingClient,
+  loadMore,
   main,
+  pageOf,
   mockApi,
   mockBrowserTimeZone,
   renderAudit,
+  rows,
   unauthenticated,
   unavailable,
 } from './helpers';
@@ -59,12 +68,16 @@ function setup(path = LOG, options: RenderAppRoutesOptions = {}) {
   return { api, exportEvents, ...renderAudit(api, path, options) };
 }
 
-const readBlob = (blob: Blob) =>
-  new Promise((resolve) => {
+function read<T>(start: (reader: FileReader) => void) {
+  return new Promise<T>((resolve) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.readAsText(blob);
+    reader.onload = () => resolve(reader.result as T);
+    start(reader);
   });
+}
+const readBlob = (blob: Blob) => read<string>((reader) => reader.readAsText(blob));
+/** Los bytes: `readAsText` se salta el BOM. */
+const readBytes = async (blob: Blob) => [...new Uint8Array(await read<ArrayBuffer>((reader) => reader.readAsArrayBuffer(blob)))];
 
 const exportButton = () => main().getByRole('button', { name: 'Exportar CSV' });
 const dialog = () => screen.findByRole('alertdialog', { name: '¿Exportar la auditoría?' });
@@ -80,8 +93,12 @@ async function confirmExport(user: User) {
 
 function deferred() {
   let resolve!: (csv: string) => void;
-  const promise = new Promise<string>((done) => (resolve = done));
-  return { promise, resolve };
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<string>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
 }
 
 describe('permiso', () => {
@@ -108,6 +125,14 @@ describe('permiso', () => {
     setup(path, { session });
     await main().findByRole('group', { name: 'Eventos' });
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['administrador de tenant', LOG, SESSION],
+    ['SuperAdmin', '/admin/auditoria', PLATFORM],
+  ] as const)('con los permisos del rol mock de %s, el botón aparece', async (_label, path, session) => {
+    setup(path, { session });
+    expect(await main().findByRole('button', { name: 'Exportar CSV' })).toBeInTheDocument();
   });
 
   it('sin la lectura, o con los permisos pendientes, tampoco', async () => {
@@ -211,7 +236,6 @@ describe('con permiso', () => {
     ['422 con límite', tooLarge([{ field: 'query', issue: 'too_long', limit: 10_000 }]), /Supera el máximo de 10,000 eventos por archivo\. Acota los filtros.*req-422/],
     ['422 sin límite', tooLarge(), /Supera el máximo de eventos por archivo\. Acota los filtros/],
     ['422 con un límite no válido', tooLarge([{ limit: '<b>' }]), /Supera el máximo de eventos por archivo/],
-    ['401', unauthenticated(), /Tu sesión no es válida.*req-401/],
     ['403', createMockError({ status: 403, code: 'FORBIDDEN' }), /No tienes permiso para exportar la auditoría/],
     ['503', unavailable(), /Servicio de auditoría no disponible.*req-503/],
     ['500', failure('req-500'), /No pudimos exportar la auditoría.*req-500/],
@@ -247,8 +271,135 @@ describe('con permiso', () => {
   });
 });
 
+const BOM_BYTES = [0xef, 0xbb, 0xbf];
+it.each([
+  ['sin BOM', 'acción\r\n'],
+  ['con BOM', '\uFEFFacción\r\n'],
+])('una respuesta %s: el archivo empieza por un solo BOM UTF-8', async (_label, csv) => {
+  grant('audit:read', 'audit:export');
+  const { user, exportEvents } = setup();
+  exportEvents.mockResolvedValue(csv);
+  await confirmExport(user);
+  await waitFor(() => expect(createUrl).toHaveBeenCalled());
+  const text = [...new TextEncoder().encode('acción\r\n')];
+  await expect(readBytes(createUrl.mock.calls[0]![0])).resolves.toEqual([...BOM_BYTES, ...text]);
+});
+
+describe('401 al exportar', () => {
+  const exportError = () => screen.findByRole('group', { name: 'Error de la exportación' });
+  beforeEach(() => void grant('audit:read', 'audit:export'));
+
+  it('borra la lista y todos los eventos en caché, con el foco en el mensaje', async () => {
+    const queryClient = lastingClient();
+    const { user, exportEvents } = setup(LOG, { queryClient });
+    await findTable();
+    // Un detalle visto antes: está en caché, pero no en pantalla.
+    const identity = String(queryClient.getQueryCache().findAll({ queryKey: ['audit-log'] })[0]!.queryKey.at(-1));
+    queryClient.setQueryData(auditDetailKey('evt-1', identity), EVENT);
+    expect(cached(queryClient).split(ACTOR)).toHaveLength(3);
+
+    exportEvents.mockRejectedValueOnce(unauthenticated());
+    await confirmExport(user);
+    const message = await exportError();
+    expect(message).toHaveTextContent(/Tu sesión no es válida.*req-401/);
+    await waitFor(() => expect(message).toHaveFocus());
+    expect(screen.queryByText(ACTOR)).not.toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(ACTOR);
+    expect(createUrl).not.toHaveBeenCalled();
+    queryClient.clear();
+  });
+
+  it('la lista queda en su estado de sesión no válida, y «Reintentar» la vuelve a pedir', async () => {
+    const { user, exportEvents } = setup();
+    exportEvents.mockRejectedValueOnce(unauthenticated());
+    await confirmExport(user);
+    await exportError();
+    const title = await screen.findByText('No pudimos cargar la auditoría');
+    expect(title.closest('[role="alert"]')).toHaveTextContent('Tu sesión no es válida');
+    await user.click(screen.getByText('Reintentar'));
+    expect(await findTable()).toHaveTextContent(ACTOR);
+  });
+
+  it('una página que estaba en camino no devuelve los eventos', async () => {
+    const { api, user, exportEvents, queryClient } = setup();
+    const list = jest.mocked(api.listEvents);
+    list.mockResolvedValueOnce(pageOf(build(20), 'c1'));
+    await act(() => queryClient.invalidateQueries({ queryKey: ['audit-log'] }));
+    expect(rows(await findTable())).toHaveLength(20);
+    let deliver!: () => void;
+    list.mockReturnValueOnce(new Promise((resolve) => (deliver = () => resolve(pageOf(build(20))))));
+    await user.click(loadMore());
+    exportEvents.mockRejectedValueOnce(unauthenticated());
+    await confirmExport(user);
+    await exportError();
+    await act(async () => deliver());
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(cached(queryClient)).not.toContain(ACTOR);
+  });
+});
+
+it('un 403 vuelve a pedir los permisos: el botón desaparece, y el mensaje y la lista se quedan', async () => {
+  const effective = grant('audit:read', 'audit:export');
+  const { user, exportEvents } = setup();
+  await main().findByRole('button', { name: 'Exportar CSV' });
+  effective.mockImplementation(async (session) => permissionsOf(session, ['audit:read']));
+  const calls = effective.mock.calls.length;
+  exportEvents.mockRejectedValueOnce(forbidden());
+  await confirmExport(user);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Exportar CSV' })).not.toBeInTheDocument());
+  expect(effective).toHaveBeenCalledTimes(calls + 1);
+  const message = main().getByRole('group', { name: 'Error de la exportación' });
+  expect(message).toHaveTextContent('No tienes permiso para exportar la auditoría.');
+  await waitFor(() => expect(message).toHaveFocus());
+  expect(await findTable()).toHaveTextContent(ACTOR);
+});
+
+describe('sin conexión', () => {
+  afterEach(() => act(() => onlineManager.setOnline(true)));
+
+  it('falla en el acto con un mensaje de red, el diálogo se cierra y no se envía al volver la conexión', async () => {
+    grant('audit:read', 'audit:export');
+    const { user, exportEvents } = setup();
+    exportEvents.mockRejectedValue(
+      createMockError({ status: 0, code: 'NETWORK_ERROR', message: 'No pudimos conectar con el servidor.' }),
+    );
+    await openDialog(user);
+    act(() => onlineManager.setOnline(false));
+    await user.click(screen.getByRole('button', { name: 'Exportar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos conectar con el servidor.');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await act(async () => onlineManager.setOnline(true));
+    expect(exportEvents).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('el error de un envío se ve aunque los filtros cambien mientras está en curso, y se quita con el cambio siguiente', async () => {
+  grant('audit:read', 'audit:export');
+  let navigate!: ReturnType<typeof useNavigate>;
+  function Navigation() {
+    navigate = useNavigate();
+    return null;
+  }
+  const { user, exportEvents, location } = setup(LOG, { extra: <Navigation /> });
+  const { promise, reject } = deferred();
+  exportEvents.mockReturnValue(promise);
+  await confirmExport(user);
+  await act(async () => void navigate(`${LOG}?outcome=denied`));
+  expect(location.current?.search).toBe('?outcome=denied');
+  await act(async () => reject(failure('req-500')));
+  const message = await screen.findByRole('group', { name: 'Error de la exportación' });
+  expect(message).toHaveTextContent(/No pudimos exportar la auditoría.*req-500/);
+  await waitFor(() => expect(message).toHaveFocus());
+  await act(async () => void navigate(LOG));
+  expect(message).not.toBeInTheDocument();
+});
+
 describe('exportación en curso', () => {
-  it.each(['perder el permiso', 'cambiar de sesión'])('%s la cancela y no descarga nada', async (cause) => {
+  it.each([
+    ['perder el permiso', 'responde'],
+    ['perder el permiso', 'falla'],
+    ['cambiar de sesión', 'responde'],
+  ])('%s la cancela y, si el adaptador %s igualmente, no descarga ni muestra nada', async (cause, outcome) => {
     const effective = grant('audit:read', 'audit:export');
     let signIn!: (session: Session) => void;
     function Controls() {
@@ -256,7 +407,7 @@ describe('exportación en curso', () => {
       return null;
     }
     const { user, exportEvents, queryClient } = setup(LOG, { extra: <Controls /> });
-    const { promise, resolve } = deferred();
+    const { promise, resolve, reject } = deferred();
     exportEvents.mockReturnValue(promise);
     await confirmExport(user);
     const signal = exportEvents.mock.calls[0]![1]!.signal!;
@@ -269,8 +420,12 @@ describe('exportación en curso', () => {
       await act(() => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'audit-log' }));
     }
     await waitFor(() => expect(signal.aborted).toBe(true));
-    // Aunque el adaptador ignore la cancelación.
-    await act(async () => resolve(CSV));
+    await act(async () => (outcome === 'falla' ? reject(unauthenticated()) : resolve(CSV)));
+    expect(screen.queryByRole('group', { name: 'Error de la exportación' })).not.toBeInTheDocument();
+    if (cause === 'perder el permiso') {
+      // Un 401 que llega tarde tampoco borra la lista.
+      expect(await findTable()).toHaveTextContent(ACTOR);
+    }
     expect(createUrl).not.toHaveBeenCalled();
     expect(downloads).toHaveLength(0);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -284,6 +439,8 @@ it('con el adaptador mock descarga un CSV con los eventos de la lista, y la expo
   await confirmExport(user);
   await waitFor(() => expect(createUrl).toHaveBeenCalled());
   await expect(readBlob(createUrl.mock.calls[0]![0])).resolves.toContain(`,user,${ACTOR},role.permissions.update,role,role-1,`);
+  // Sin recargar la página: la lista se vuelve a pedir al terminar.
+  expect(await within(await findTable()).findByText('Exportación de auditoría')).toBeInTheDocument();
   const { items } = await api.listEvents({ action: 'audit-export.create' });
   expect(items).toHaveLength(1);
 });

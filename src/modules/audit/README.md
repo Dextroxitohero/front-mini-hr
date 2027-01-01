@@ -21,8 +21,12 @@ Visor de la bitácora (FE-12-001) según `contracts/API.md` §13 (`propuesto`) y
 - **Exportación** (FE-12-005, `AuditExport`): «Exportar CSV» exige, además de la lectura, `audit:export` o `platform-audit:export`. Pide
   confirmación, porque cada exportación queda registrada, y usa los filtros aplicados. El CSV se descarga por `Blob` como
   `auditoria-<AAAA-MM-DD>.csv` (fecha en la zona de la sesión) y no entra en la caché. Un solo envío en curso, sin reintentos
-  automáticos; si la vista se desmonta, se cancela. `csv-client.ts` adapta el cliente REST compartido, que solo admite JSON: cuando
-  ADR-004 defina las cabeceras de sesión, hay que dárselas también a él.
+  automáticos; si la vista se desmonta, se cancela, y sin conexión falla en el acto. Al terminar se recarga la lista, que ya incluye
+  `audit-export.create`. Un `401` borra los eventos como en la lista; un `403` vuelve a pedir los permisos y deja el mensaje. El archivo
+  lleva BOM UTF-8 (§13.2), que se repone al crear el `Blob` porque `response.text()` lo quita.
+- **Cliente CSV** (`csv-client.ts`): adapta el cliente REST compartido, que solo admite JSON. No puede leer las opciones de `apiClient`
+  (`src/shared/api` no las exporta), así que cuando ADR-004 defina las cabeceras de sesión hay que dárselas también a él.
+  `csv-client-config.test.ts` falla si las dos configuraciones divergen.
 - **Sin valores**: `parse.ts` copia solo los campos de §13.1; de cada cambio, `field` y `change`. Un `change` desconocido se
   muestra como «Otro cambio», sin el texto recibido.
 - **Catálogo** (`components/labels.ts`, `api/types.ts`): una acción, un tipo de recurso o un resultado que no se conocen se muestran

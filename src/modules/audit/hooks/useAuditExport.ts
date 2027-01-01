@@ -1,13 +1,19 @@
 import { useEffect, useRef } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { useSessionTimeZone } from '@/modules/rbac';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { effectivePermissionsKey, useSessionIdentity, useSessionTimeZone } from '@/modules/rbac';
+import { isUnauthenticatedError, toApiError } from '@/shared/api/query';
+import { auditLogKeys } from '../api/query-keys';
 import type { AuditEventFilters } from '../api/types';
 import { useAuditApi } from '../context/audit-api-context';
+import { failEvents, isForbiddenError } from './audit-cache';
 import { todayIn } from './useToday';
+
+/** §13.2: el CSV lleva BOM, sin el que Excel no lee bien los acentos. `response.text()` lo quita, así que aquí se repone. */
+const BOM = '\uFEFF';
 
 /** Descarga local por `Blob`: no navega ni abre ventanas. */
 function downloadCsv(csv: string, fileName: string): void {
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const url = URL.createObjectURL(new Blob([csv.startsWith(BOM) ? csv : `${BOM}${csv}`], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = fileName;
@@ -27,23 +33,52 @@ function downloadCsv(csv: string, fileName: string): void {
  *
  * Es una mutación aunque sea un `GET`: cada llamada queda registrada, así que no se reintenta ni se revalida sola. Mientras haya una
  * en curso, otra llamada devuelve la misma.
+ *
+ * - Al terminar, recarga las listas: ya incluyen su `audit-export.create`.
+ * - `401`: borra los eventos cargados, igual que `useAuditLog`.
+ * - `403`: vuelve a pedir los permisos efectivos, que estaban desactualizados. La lista se queda: leer es otro permiso.
  */
 export function useAuditExport(): (filters: AuditEventFilters) => Promise<string | null> {
   const api = useAuditApi();
   const timeZone = useSessionTimeZone();
+  const identity = useSessionIdentity();
+  const queryClient = useQueryClient();
   const controller = useRef<AbortController | null>(null);
   const inFlight = useRef<Promise<string | null> | null>(null);
   const { mutateAsync } = useMutation({
     // La vista muestra el error con su folio.
     meta: { errorToast: false },
+    // Sin conexión falla en el acto: en pausa, el diálogo no se podría cerrar y se enviaría sola al volver la red.
+    networkMode: 'always',
     mutationFn: async ({ filters, signal }: { filters: AuditEventFilters; signal: AbortSignal }) => {
-      const csv = await api.exportEvents(filters, { signal });
+      let csv: string;
+      try {
+        csv = await api.exportEvents(filters, { signal });
+      } catch (error) {
+        if (signal.aborted) {
+          return null;
+        }
+        throw error;
+      }
       if (signal.aborted) {
         return null;
       }
       const fileName = `auditoria-${todayIn(timeZone)}.csv`;
       downloadCsv(csv, fileName);
       return fileName;
+    },
+    onSuccess: (fileName) => {
+      if (fileName !== null) {
+        void queryClient.invalidateQueries({ queryKey: auditLogKeys.lists() });
+      }
+    },
+    onError: async (raw) => {
+      const error = toApiError(raw);
+      if (isUnauthenticatedError(error)) {
+        await failEvents(queryClient, identity, error);
+      } else if (isForbiddenError(error)) {
+        void queryClient.invalidateQueries({ queryKey: effectivePermissionsKey });
+      }
     },
   });
 

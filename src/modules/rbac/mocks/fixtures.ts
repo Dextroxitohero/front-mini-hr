@@ -55,8 +55,8 @@ export const MOCK_PLATFORM_ROLES: readonly Role[] = [
     type: 'system',
     scope: 'platform',
     tenantId: null,
-    permissionKeys: ['platform-tenants:read', 'platform-roles:read', 'platform-permissions:read', 'platform-audit:read'],
-    permissionCount: 4,
+    permissionKeys: ['platform-tenants:read', 'platform-roles:read', 'platform-permissions:read', 'platform-audit:read', 'platform-audit:export'],
+    permissionCount: 5,
     createdAt: CREATED,
     updatedAt: CREATED,
   },
@@ -81,11 +81,12 @@ export const MOCK_TENANT_ROLES: readonly Role[] = [
       'role-assignments:create',
       'role-assignments:delete',
       'audit:read',
+      'audit:export',
       'notifications:read',
       'notifications:retry',
       'employees:read',
     ],
-    permissionCount: 12,
+    permissionCount: 13,
     createdAt: CREATED,
     updatedAt: CREATED,
   },
@@ -185,10 +186,10 @@ export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
  * Permisos efectivos mock por rol de sesión (FE-01-004). **Provisional** hasta ADR-004 / BE-05: el
  * backend real los resuelve por usuario + tenant + empresa (regla 7).
  * - `tenant_admin` → leer roles y catálogo de su tenant; editar/eliminar roles personalizados (FE-05-007);
- *   crear roles personalizados (FE-05-002); ver, asignar y revocar roles de membresías (FE-05-004); ver la auditoría
- *   (FE-05-006); ver y reintentar notificaciones (07-notifications, §12.4). A propósito no
+ *   crear roles personalizados (FE-05-002); ver, asignar y revocar roles de membresías (FE-05-004); ver y exportar la auditoría
+ *   (FE-05-006, FE-12-005); ver y reintentar notificaciones (07-notifications, §12.4). A propósito no
  *   incluye todo el catálogo (`employees:read`, `profile:read`): permite probar la regla 6 (sin escalamiento).
- * - `superadmin` → leer roles, catálogo y auditoría de plataforma (`platform-*`, contexto `platform`), nunca datos
+ * - `superadmin` → leer roles, catálogo y auditoría de plataforma, y exportar esta (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
  * - `employee` → ninguno de este módulo.
  */
@@ -203,10 +204,11 @@ export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly Perm
     'role-assignments:create',
     'role-assignments:delete',
     'audit:read',
+    'audit:export',
     'notifications:read',
     'notifications:retry',
   ],
-  superadmin: ['platform-roles:read', 'platform-permissions:read', 'platform-audit:read'],
+  superadmin: ['platform-roles:read', 'platform-permissions:read', 'platform-audit:read', 'platform-audit:export'],
   employee: [],
 };
 

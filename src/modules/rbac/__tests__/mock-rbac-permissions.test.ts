@@ -24,6 +24,10 @@ describe('createMockRbacApi — permisos de un rol (FE-05-003, §11.2/§11.4)', 
     for (const role of MOCK_ROLES) {
       expect(role.permissionKeys).toHaveLength(role.permissionCount);
     }
+    // Los administradores exportan la auditoría de su ámbito (§13.4).
+    const keysOf = (id: string) => MOCK_ROLES.find((role) => role.id === id)?.permissionKeys;
+    expect(keysOf('role-tenant-admin')).toContain('audit:export');
+    expect(keysOf('role-platform-superadmin')).toContain('platform-audit:export');
   });
 
   describe('GET /roles/{roleId}', () => {
@@ -42,7 +46,7 @@ describe('createMockRbacApi — permisos de un rol (FE-05-003, §11.2/§11.4)', 
       const employee = createMockRbacApi({ session: MOCK_SESSIONS.employee });
       expect(await captureError(employee.getRole(PAYROLL))).toMatchObject({ status: 403, code: 'FORBIDDEN' });
       const platform = createMockRbacApi({ session: MOCK_SESSIONS.superadmin });
-      expect((await platform.getRole('role-platform-superadmin')).permissionKeys).toHaveLength(4);
+      expect((await platform.getRole('role-platform-superadmin')).permissionKeys).toHaveLength(5);
     });
   });
 

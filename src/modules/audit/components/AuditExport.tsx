@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { Download } from 'lucide-react';
 import type { ApiError } from '@/shared/api';
 import { toApiError } from '@/shared/api/query';
@@ -42,60 +42,74 @@ export interface AuditExportProps {
   filterCount: number;
   /** Periodo que abarca, tal como lo muestra la página. */
   periodText: string;
-  /** Query string de los filtros: al cambiar, el error de la exportación anterior deja de mostrarse. */
+  /** Query string de los filtros: al cambiar, el error de una exportación ya terminada deja de mostrarse. */
   search: string;
 }
 
-function ExportAction({ params, filterCount, periodText, search }: AuditExportProps) {
+interface ExportActionProps extends Omit<AuditExportProps, 'search'> {
+  /** `null` al empezar otra exportación. */
+  onError: (error: ApiError | null) => void;
+  errorRef: RefObject<HTMLElement | null>;
+}
+
+function ExportAction({ params, filterCount, periodText, onError, errorRef }: ExportActionProps) {
   const exportAudit = useAuditExport();
-  const errorRef = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState<{ error: ApiError; search: string } | null>(null);
 
   const confirm = async () => {
-    setFailed(null);
+    onError(null);
     try {
       const fileName = await exportAudit(params);
       if (fileName !== null) {
         notify.success('Auditoría exportada', `Se descargó ${fileName}.`);
       }
     } catch (raw) {
-      setFailed({ error: toApiError(raw), search });
+      onError(toApiError(raw));
     }
   };
 
   return (
-    <>
-      <ConfirmDialog
-        trigger={
-          <Button type="button" variant="outline" className="self-start">
-            <Download aria-hidden="true" />
-            Exportar CSV
-          </Button>
-        }
-        title="¿Exportar la auditoría?"
-        description={`Esta exportación quedará registrada en la auditoría. ${filtersText(filterCount)} ${periodText}`}
-        confirmLabel="Exportar"
-        onConfirm={confirm}
-        // Con un error el foco va a su mensaje; si no, Radix lo devuelve al botón.
-        returnFocus={() => errorRef.current}
-      />
-      {failed?.search === search ? (
-        <div ref={errorRef} role="group" aria-label="Error de la exportación" tabIndex={-1} className="outline-none">
-          <ExportErrorState error={failed.error} />
-        </div>
-      ) : null}
-    </>
+    <ConfirmDialog
+      trigger={
+        <Button type="button" variant="outline" className="self-start">
+          <Download aria-hidden="true" />
+          Exportar CSV
+        </Button>
+      }
+      title="¿Exportar la auditoría?"
+      description={`Esta exportación quedará registrada en la auditoría. ${filtersText(filterCount)} ${periodText}`}
+      confirmLabel="Exportar"
+      onConfirm={confirm}
+      // Con un error el foco va a su mensaje; si no, Radix lo devuelve al botón.
+      returnFocus={() => errorRef.current}
+    />
   );
 }
 
 /**
  * «Exportar CSV» (FE-12-005). Solo existe con `audit:export` (tenant) o `platform-audit:export` (plataforma) confirmado, y dentro de
  * `AuditReadGate`. Es control de UX: el backend autoriza cada petición. Un `403` aquí no quita la lista: leer es otro permiso.
+ *
+ * El error vive fuera de `Can`: tras un `403` se recargan los permisos y el botón puede desaparecer, pero el mensaje no.
  */
-export function AuditExport(props: AuditExportProps) {
+export function AuditExport({ search, ...props }: AuditExportProps) {
+  const errorRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [lastSearch, setLastSearch] = useState(search);
+  // Solo quita un error ya mostrado: el de un envío en curso llega después y se ve aunque entretanto cambiaran los filtros.
+  if (search !== lastSearch) {
+    setLastSearch(search);
+    setError(null);
+  }
   return (
-    <Can permission={[AUDIT_PERMISSIONS.export, AUDIT_PERMISSIONS.platformExport]} mode="any">
-      <ExportAction {...props} />
-    </Can>
+    <>
+      <Can permission={[AUDIT_PERMISSIONS.export, AUDIT_PERMISSIONS.platformExport]} mode="any">
+        <ExportAction {...props} onError={setError} errorRef={errorRef} />
+      </Can>
+      {error ? (
+        <div ref={errorRef} role="group" aria-label="Error de la exportación" tabIndex={-1} className="outline-none">
+          <ExportErrorState error={error} />
+        </div>
+      ) : null}
+    </>
   );
 }

@@ -41,6 +41,22 @@ export function dropEvents(queryClient: QueryClient, queryKey: QueryKey, blank: 
 }
 
 /**
+ * Lo mismo que `dropEvents` cuando la pérdida de sesión no la descubre una consulta (la exportación): todas las de `identity` quedan
+ * sin datos y con `error`, como si lo hubieran descubierto ellas.
+ */
+export async function failEvents(queryClient: QueryClient, identity: string, error: ApiError): Promise<void> {
+  const ownEvents = {
+    queryKey: auditLogKeys.all,
+    predicate: ({ queryKey }: { queryKey: QueryKey }) => isAuditKeyOf(queryKey, identity),
+  };
+  // Una página que ya estuviera en camino devolvería los eventos.
+  await queryClient.cancelQueries(ownEvents);
+  for (const query of queryClient.getQueryCache().findAll(ownEvents)) {
+    query.setState({ data: undefined, dataUpdatedAt: 0, error, errorUpdatedAt: Date.now(), status: 'error', fetchStatus: 'idle' });
+  }
+}
+
+/**
  * Elimina de la caché los eventos que la sesión actual ya no puede leer: todos si `isDenied`, y siempre los de otra identidad. Va
  * en el componente que desmonta las vistas, para que ya no quede ninguna suscrita.
  */
