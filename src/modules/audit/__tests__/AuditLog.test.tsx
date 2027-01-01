@@ -157,6 +157,48 @@ describe('lista', () => {
   });
 });
 
+describe('dos clics en «Reintentar» lanzan una sola petición', () => {
+  it.each([
+    ['la primera carga', 'Cargando eventos de auditoría…', 0],
+    ['la recarga', 'Actualizando la auditoría…', 20],
+    ['la página siguiente', 'Cargando más eventos…', 20],
+  ])('%s', async (kind, label, kept) => {
+    const { api, list } = mockApi(build(25));
+    if (kind === 'la primera carga') {
+      list.mockRejectedValueOnce(failure('req-1'));
+    }
+    const { user } = renderAudit(api);
+    if (kind !== 'la primera carga') {
+      await findTable();
+      list.mockRejectedValueOnce(failure('req-1'));
+      if (kind === 'la recarga') {
+        refocusWindow();
+      } else {
+        await user.click(loadMore());
+      }
+    }
+    const button = await screen.findByRole('button', { name: 'Reintentar' });
+    const before = list.mock.calls.length;
+
+    let respond!: (page: ReturnType<typeof pageOf>) => void;
+    list.mockReturnValue(new Promise((resolve) => (respond = resolve)));
+    // En el mismo lote: el segundo clic llega antes de que el botón desaparezca.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(kept ? rows(await findTable()) : []).toHaveLength(kept);
+    expect(main().getByRole('group', { name: 'Eventos' })).toHaveFocus();
+    expect(list).toHaveBeenCalledTimes(before + 1);
+
+    await act(async () => respond(pageOf([{ ...EVENT, id: 'nuevo' }])));
+    await waitFor(() => expect(screen.queryByText(label)).not.toBeInTheDocument());
+    expect(list).toHaveBeenCalledTimes(before + 1);
+  });
+});
+
 describe('paginación', () => {
   it('«Cargar más» envía el cursor tal cual, anuncia y lleva el foco a la primera fila nueva', async () => {
     const { api, list } = mockApi(build(25));

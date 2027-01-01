@@ -38,6 +38,7 @@ export function RolePermissionsPanel({ roleId, roleName, canEdit, actorPermissio
   const headingRef = useRef<HTMLHeadingElement>(null);
   const role = useRolePermissions(roleId);
   const catalog = usePermissionCatalog();
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   useEffect(() => {
     // El panel aparece encima de la tabla: se lleva el foco a su título.
@@ -57,6 +58,7 @@ export function RolePermissionsPanel({ roleId, roleName, canEdit, actorPermissio
           catalog={catalog.data.items}
           editable={editing}
           actorPermissions={actorPermissions}
+          onDirtyChange={setHasUnsavedChanges}
           onClose={onClose}
         />
       );
@@ -91,7 +93,8 @@ export function RolePermissionsPanel({ roleId, roleName, canEdit, actorPermissio
         <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">
           {`Permisos del rol «${role.data?.name ?? roleName}»`}
         </h2>
-        <RoleHistoryLink roleId={roleId}>Historial</RoleHistoryLink>
+        {/* Salir de la página descartaría sin aviso los cambios sin guardar. */}
+        {hasUnsavedChanges ? null : <RoleHistoryLink roleId={roleId}>Historial</RoleHistoryLink>}
       </div>
       {content}
       {editing ? null : (
@@ -110,10 +113,12 @@ interface RolePermissionsEditorProps {
   catalog: readonly Permission[];
   editable: boolean;
   actorPermissions: readonly PermissionKey[];
+  /** Indica si hay cambios sin guardar. Debe ser estable. */
+  onDirtyChange: (isDirty: boolean) => void;
   onClose: () => void;
 }
 
-function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onClose }: RolePermissionsEditorProps) {
+function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onDirtyChange, onClose }: RolePermissionsEditorProps) {
   // Solo se guardan los cambios del usuario, no una copia del conjunto: si el detalle se refresca (otro
   // administrador lo editó), se aplican sobre los permisos vigentes en lugar de sobrescribirlos.
   const [changes, setChanges] = useState<ReadonlyMap<PermissionKey, boolean>>(() => new Map());
@@ -141,6 +146,10 @@ function RolePermissionsEditor({ role, catalog, editable, actorPermissions, onCl
     ? applyPermissionChanges(role.permissionKeys, changes, actorPermissions, unknownKeys)
     : role.permissionKeys;
   const isDirty = !hasSamePermissions(selected, role.permissionKeys);
+  useEffect(() => {
+    onDirtyChange(isDirty);
+    return () => onDirtyChange(false);
+  }, [isDirty, onDirtyChange]);
   const outsideCatalog = unknownKeys.filter((key) => selected.includes(key));
   const removedKeys = unknownKeys.filter((key) => changes.get(key) === false && !selected.includes(key));
   // §11.4: el servidor valida el conjunto completo; con una clave desconocida el `PUT` siempre fallaría.

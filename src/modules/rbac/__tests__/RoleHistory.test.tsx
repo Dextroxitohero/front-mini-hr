@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { useNavigate } from 'react-router';
 import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-routes';
 import { EVENT, findTable, forbidden, mockApi, renderAudit, rows, unauthenticated, unavailable } from '@/modules/audit/__tests__/helpers';
 import { MOCK_SESSIONS, type Session } from '@/shared/auth';
@@ -18,6 +19,21 @@ function provide(permissions?: string[]) {
     }
     return api;
   });
+}
+
+/** Lleva a la dirección antigua como lo haría un enlace guardado, y vuelve como el navegador. */
+function Browser() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => void navigate(OLD_PATH)}>
+        Abrir dirección antigua
+      </button>
+      <button type="button" onClick={() => void navigate(-1)}>
+        Atrás
+      </button>
+    </>
+  );
 }
 
 const main = () => within(screen.getByRole('main'));
@@ -62,7 +78,19 @@ describe('enlaces al historial', () => {
 });
 
 describe(`${OLD_PATH} (FE-05-006)`, () => {
-  it('redirige al historial de roles sin dejar la dirección antigua en el historial del navegador', async () => {
+  it('«Atrás» vuelve a la página previa: la dirección antigua no queda en el historial del navegador', async () => {
+    provide();
+    const { user, location } = renderAudit(mockApi([EVENT]).api, '/app/empleados', { extra: <Browser /> });
+    await user.click(screen.getByRole('button', { name: 'Abrir dirección antigua' }));
+    await findTable();
+    expect(location.current?.pathname).toBe('/app/auditoria');
+
+    await user.click(screen.getByRole('button', { name: 'Atrás' }));
+    await waitFor(() => expect(location.current?.pathname).toBe('/app/empleados'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Empleados' })).toBeInTheDocument();
+  });
+
+  it('redirige al historial de roles', async () => {
     provide();
     const { api, list } = mockApi([EVENT, { ...EVENT, id: 'evt-2', resourceType: 'audit-export' }]);
     const { location } = renderAudit(api, OLD_PATH);

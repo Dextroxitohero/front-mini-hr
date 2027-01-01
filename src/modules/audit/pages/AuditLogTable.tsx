@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { useSessionTimeZone } from '@/modules/rbac';
 import { toApiError } from '@/shared/api/query';
@@ -86,6 +86,24 @@ export interface AuditLogTableProps {
  * lista concreta.
  */
 export function AuditLogTable({ params, search }: AuditLogTableProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  // El mismo contenedor en todos los estados: al reintentar conserva el foco sea cual sea el resultado.
+  return (
+    <div ref={containerRef} role="group" aria-label="Eventos" tabIndex={-1} className="flex flex-col gap-4 outline-none">
+      {/* Sin «Hasta», el fin del periodo avanza a medianoche: es otra lista con los mismos filtros. */}
+      <AuditLogResults key={params.to} params={params} search={search} containerRef={containerRef} />
+    </div>
+  );
+}
+
+/** Si el foco está dentro del contenedor, lo pasa a él: si no, caería en `<body>` al desaparecer el elemento. */
+function keepFocusIn({ current: container }: RefObject<HTMLDivElement | null>) {
+  if (container?.contains(document.activeElement)) {
+    container.focus({ preventScroll: true });
+  }
+}
+
+function AuditLogResults({ params, search, containerRef }: AuditLogTableProps & { containerRef: RefObject<HTMLDivElement | null> }) {
   const {
     events,
     countEvents,
@@ -102,7 +120,6 @@ export function AuditLogTable({ params, search }: AuditLogTableProps) {
   } = useAuditLog(params);
   const timeZone = useSessionTimeZone();
   const columns = useMemo(() => auditColumns(timeZone, search), [timeZone, search]);
-  const containerRef = useRef<HTMLDivElement>(null);
   const [outcome, setOutcome] = useState<LoadMoreOutcome | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const loadedPages = data?.pages.length ?? 0;
@@ -111,6 +128,9 @@ export function AuditLogTable({ params, search }: AuditLogTableProps) {
   if (announcement && (!data || (isFetching && !isFetchingNextPage))) {
     setAnnouncement('');
   }
+
+  // A medianoche se sustituye la lista. Al limpiar un efecto de layout, lo que se va a quitar sigue en el documento.
+  useLayoutEffect(() => () => keepFocusIn(containerRef), [containerRef]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -124,20 +144,13 @@ export function AuditLogTable({ params, search }: AuditLogTableProps) {
       row.tabIndex = -1;
     }
     (row ?? container).focus();
-  }, [outcome]);
+  }, [outcome, containerRef]);
 
   const apiError = error ? toApiError(error) : null;
 
-  // El mismo contenedor en todos los estados: al reintentar conserva el foco sea cual sea el resultado.
-  const inContainer = (content: ReactNode) => (
-    <div ref={containerRef} role="group" aria-label="Eventos" tabIndex={-1} className="flex flex-col gap-4 outline-none">
-      {content}
-    </div>
-  );
-
   // Las páginas ya cargadas se borran de la caché en `useAuditLog`.
   if (isForbidden) {
-    return inContainer(<AccessDeniedState description={AUDIT_DENIED} />);
+    return <AccessDeniedState description={AUDIT_DENIED} />;
   }
 
   const loadMore = async () => {
@@ -163,18 +176,16 @@ export function AuditLogTable({ params, search }: AuditLogTableProps) {
   const retryList = retry(() => refetch(REUSE_IN_FLIGHT));
 
   if (!data && apiError && !isPending) {
-    return inContainer(
-      isFetching ? (
-        <LoadingState label="Cargando eventos de auditoría…" />
-      ) : (
-        <ErrorState {...auditErrorTexts(apiError, 'No pudimos cargar la auditoría')} onRetry={retryList} />
-      ),
+    return isFetching ? (
+      <LoadingState label="Cargando eventos de auditoría…" />
+    ) : (
+      <ErrorState {...auditErrorTexts(apiError, 'No pudimos cargar la auditoría')} onRetry={retryList} />
     );
   }
 
   const empty = emptyTexts(search !== '', hasNextPage);
 
-  return inContainer(
+  return (
     <>
       <p className="text-sm text-muted-foreground">Fechas en la zona horaria {timeZone}.</p>
       {/* Sin página siguiente de por medio, un error con datos es una recarga fallida: lo mostrado puede estar desactualizado. */}
@@ -214,6 +225,6 @@ export function AuditLogTable({ params, search }: AuditLogTableProps) {
       <p role="status" className="sr-only">
         {announcement}
       </p>
-    </>,
+    </>
   );
 }

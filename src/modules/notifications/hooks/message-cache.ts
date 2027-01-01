@@ -23,7 +23,7 @@ export function isAccessLostError(error: ApiError): boolean {
  * Borra los datos de una consulta en vuelo sin quitarla de la caché: `removeQueries` dejaría la vista sin el error y
  * `resetQueries` volvería a pedir. TanStack Query guarda el estado previo a la petición y lo restaura si se cancela con
  * `revert`; `setState` no toca esa copia y `setQueryData` sí, por eso antes se escribe `blank` (mismo patrón que
- * `rbac/hooks/useAuditEvents.ts`).
+ * `audit/hooks/audit-cache.ts`).
  */
 export function blankQuery(queryClient: QueryClient, queryKey: QueryKey, blank: unknown): void {
   const cached = queryClient.getQueryCache().find({ queryKey, exact: true });

@@ -122,7 +122,7 @@ const canSee = usePermission(['roles:read', 'permissions:read'], { mode: 'any' }
 - La vista propia de FE-05-006 ya no existe: la bitácora, sus tipos (`AuditEvent` de §13.1), su mock y sus estados son de
   `src/modules/audit`. `/app/roles/auditoria` **redirige** al visor, `/app/auditoria?resourceType=role`, para no romper enlaces.
 - `RoleHistoryLink` enlaza al visor desde dos sitios: «Ver auditoría» en la cabecera de `RolesPage` (todos los roles) y «Historial» en
-  `RolePermissionsPanel`, el detalle de un rol (`resourceType=role` y su `resourceId`).
+  `RolePermissionsPanel`, el detalle de un rol (`resourceType=role` y su `resourceId`). «Historial» se oculta mientras hay cambios de permisos sin guardar.
 - Solo aparece con el permiso de lectura de auditoría del ámbito (`auditReadPermission`): `audit:read` en tenant, que lleva a
   `/app/auditoria`, y `platform-audit:read` en plataforma, que lleva a `/admin/auditoria`. El visor lo vuelve a comprobar. Los dos
   ámbitos tienen además la entrada «Auditoría» en el menú.

@@ -52,8 +52,7 @@ export function AuditLogPage() {
             ? `Periodo: del ${formatCivilDate(period.firstDay)} al ${formatCivilDate(period.lastDay)}.`
             : `Periodo: últimos ${AUDIT_DEFAULT_RANGE_DAYS} días.`}
         </p>
-        {/* Sin «Hasta», el último día avanza a medianoche: es otra lista con los mismos filtros. */}
-        <AuditLogTable key={`${search} ${period?.lastDay ?? ''}`} params={params} search={search} />
+        <AuditLogTable key={search} params={params} search={search} />
       </AuditReadGate>
     </div>
   );

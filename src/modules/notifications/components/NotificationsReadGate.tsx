@@ -13,7 +13,7 @@ export interface NotificationsReadGateProps {
 
 /**
  * Monta `children` solo con `notifications:read` confirmado y un tenant que coincida en la sesión y en el contexto efectivo,
- * como `RolesAuditPage`. Falla cerrada: con los permisos pendientes o con error (también un `401`) no se monta nada.
+ * como `audit/components/AuditReadGate`. Falla cerrada: con los permisos pendientes o con error (también un `401`) no se monta nada.
  * Al perder el permiso o cambiar de identidad elimina de la caché los mensajes que ya no se pueden leer.
  * Es control de UX: el backend autoriza cada petición.
  */

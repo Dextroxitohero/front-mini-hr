@@ -23,7 +23,7 @@ En el mock de permisos efectivos (`rbac/mocks/fixtures.ts`) solo el administrado
 - **Filtros** en la URL con los nombres de §12.2 (`status`, `channel`, `eventType`). Un valor desconocido se ignora y no llega al
   servidor. Canal y tipo están cerrados al catálogo de §12.1, a propósito: un valor nuevo exige cambio de contrato y actualizar
   las constantes de `api/types.ts`; mientras tanto sus mensajes se ven en la lista, pero no se pueden filtrar. El detalle conserva la query string para volver a la misma lista.
-- **Lista** por cursor con «Cargar más», con el patrón de `rbac/pages/AuditEventsTable` (foco, anuncio, reintento).
+- **Lista** por cursor con «Cargar más», con el patrón de `audit/pages/AuditLogTable` (foco, anuncio, reintento).
 - **Pérdida de acceso**: un `403` o un `401`, en la lista o en el detalle, borra de la caché todos los mensajes (otros filtros y
   detalles incluidos) y el anuncio (`hooks/message-cache.ts`). Solo una respuesta correcta los devuelve.
 - **Pérdida de `notifications:read`** o cambio de identidad: `NotificationsReadGate` elimina de la caché los mensajes que ya no se

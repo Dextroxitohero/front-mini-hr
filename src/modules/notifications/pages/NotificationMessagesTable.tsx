@@ -84,7 +84,7 @@ export interface NotificationMessagesTableProps {
 }
 
 /**
- * Tabla del historial (FE-07-003), con el patrón de `rbac/pages/AuditEventsTable`. Pide la lista al montarse, así que solo debe
+ * Tabla del historial (FE-07-003), con el patrón de `audit/pages/AuditLogTable`. Pide la lista al montarse, así que solo debe
  * montarse dentro de `NotificationsReadGate`; el backend vuelve a autorizar. Móntala con una `key` por filtros: el anuncio y el
  * foco de «Cargar más» son de una lista concreta.
  */

@@ -179,6 +179,23 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       expect(api.setRolePermissions).not.toHaveBeenCalled();
     });
 
+    it('«Historial» se oculta mientras hay cambios sin guardar y vuelve al deshacerlos o al reabrir', async () => {
+      const { user } = renderPage(mockApi());
+      const { panel } = await openMatrix(user, 'Nómina');
+      const history = () => screen.queryByRole('link', { name: 'Historial' });
+
+      expect(history()).toBeInTheDocument();
+      await user.click(box(panel, 'roles:read'));
+      expect(history()).not.toBeInTheDocument();
+      await user.click(box(panel, 'roles:read'));
+      expect(history()).toBeInTheDocument();
+
+      await user.click(box(panel, 'roles:read'));
+      await user.click(within(panel).getByRole('button', { name: 'Cancelar' }));
+      await openMatrix(user, 'Nómina');
+      expect(history()).toBeInTheDocument();
+    });
+
     it('cancelar descarta los cambios sin petición', async () => {
       const api = mockApi();
       const { user } = renderPage(api);
