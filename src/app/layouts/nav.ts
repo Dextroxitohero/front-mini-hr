@@ -1,4 +1,5 @@
-import { Bell, House, Building2, SlidersHorizontal, Users, UserRound, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Bell, House, Building2, ScrollText, SlidersHorizontal, Users, UserRound, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { AUDIT_PERMISSIONS, PLATFORM_AUDIT_PATH, TENANT_AUDIT_PATH } from '@/modules/audit';
 import {
   EMPLOYEE_NOTIFICATION_PREFERENCES_PATH,
   NOTIFICATIONS_PATH,
@@ -33,12 +34,14 @@ export const PLATFORM_NAV: readonly NavItem[] = [
   { to: '/admin', label: 'Inicio', icon: House, end: true },
   { to: '/admin/tenants', label: 'Tenants', icon: Building2 },
   { to: '/admin/roles', label: 'Roles', icon: ShieldCheck, permission: RBAC_PERMISSIONS.platformRolesRead },
+  { to: PLATFORM_AUDIT_PATH, label: 'Auditoría', icon: ScrollText, permission: AUDIT_PERMISSIONS.platformRead },
 ];
 
 export const TENANT_NAV: readonly NavItem[] = [
   { to: '/app', label: 'Inicio', icon: House, end: true },
   { to: '/app/empleados', label: 'Empleados', icon: Users },
   { to: '/app/roles', label: 'Roles', icon: ShieldCheck, permission: RBAC_PERMISSIONS.rolesRead },
+  { to: TENANT_AUDIT_PATH, label: 'Auditoría', icon: ScrollText, permission: AUDIT_PERMISSIONS.read },
   // `end`: sin él se marcaría como página actual también en «Mis preferencias», que tiene su propia entrada.
   { to: NOTIFICATIONS_PATH, label: 'Notificaciones', icon: Bell, end: true, permission: NOTIFICATIONS_PERMISSIONS.read },
   { to: NOTIFICATION_PREFERENCES_PATH, label: 'Mis preferencias', icon: SlidersHorizontal },

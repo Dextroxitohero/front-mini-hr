@@ -5,6 +5,7 @@ import { MockLoginPage } from './pages/MockLoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ProtectedArea } from './ProtectedArea';
+import { AuditEventPage, AuditLayout, AuditLogPage } from '@/modules/audit';
 import {
   NotificationMessagePage,
   NotificationPreferencesPage,
@@ -13,6 +14,16 @@ import {
   NotificationsPage,
 } from '@/modules/notifications';
 import { RolesAuditPage, RolesPage } from '@/modules/rbac';
+
+/** Auditoría (12-audit): las mismas páginas en plataforma y en tenant; cada ámbito ve solo sus eventos. */
+const auditRoute: RouteObject = {
+  path: 'auditoria',
+  element: <AuditLayout />,
+  children: [
+    { index: true, element: <AuditLogPage /> },
+    { path: ':eventId', element: <AuditEventPage /> },
+  ],
+};
 
 /**
  * Árbol de rutas. Públicas: /login. Protegidas por ámbito, cada una con su layout:
@@ -35,6 +46,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <PlaceholderPage title="Panel de plataforma" /> },
       { path: 'tenants', element: <PlaceholderPage title="Tenants" /> },
       { path: 'roles', element: <RolesPage /> },
+      auditRoute,
       { path: '*', element: <NotFoundPage /> },
     ],
   },
@@ -50,6 +62,7 @@ export const routes: RouteObject[] = [
       { path: 'empleados', element: <PlaceholderPage title="Empleados" /> },
       { path: 'roles', element: <RolesPage /> },
       { path: 'roles/auditoria', element: <RolesAuditPage /> },
+      auditRoute,
       {
         path: 'notificaciones',
         element: <NotificationsLayout />,

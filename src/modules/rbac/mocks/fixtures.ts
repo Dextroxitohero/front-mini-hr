@@ -29,6 +29,8 @@ export const MOCK_PERMISSIONS: readonly Permission[] = [
   { key: 'platform-tenants:read', resource: 'platform-tenants', action: 'read', scope: 'platform', description: 'Ver tenants de la plataforma' },
   { key: 'platform-roles:read', resource: 'platform-roles', action: 'read', scope: 'platform', description: 'Ver roles de plataforma' },
   { key: 'platform-permissions:read', resource: 'platform-permissions', action: 'read', scope: 'platform', description: 'Ver el catálogo de permisos de plataforma' },
+  { key: 'platform-audit:read', resource: 'platform-audit', action: 'read', scope: 'platform', description: 'Ver auditoría de plataforma' },
+  { key: 'platform-audit:export', resource: 'platform-audit', action: 'export', scope: 'platform', description: 'Exportar auditoría de plataforma' },
   { key: 'roles:read', resource: 'roles', action: 'read', scope: 'tenant', description: 'Ver roles del tenant' },
   { key: 'roles:create', resource: 'roles', action: 'create', scope: 'tenant', description: 'Crear roles personalizados' },
   { key: 'roles:update', resource: 'roles', action: 'update', scope: 'tenant', description: 'Editar roles personalizados' },
@@ -37,7 +39,8 @@ export const MOCK_PERMISSIONS: readonly Permission[] = [
   { key: 'role-assignments:read', resource: 'role-assignments', action: 'read', scope: 'tenant', description: 'Ver asignaciones de roles' },
   { key: 'role-assignments:create', resource: 'role-assignments', action: 'create', scope: 'tenant', description: 'Asignar roles a membresías' },
   { key: 'role-assignments:delete', resource: 'role-assignments', action: 'delete', scope: 'tenant', description: 'Revocar roles de membresías' },
-  { key: 'audit:read', resource: 'audit', action: 'read', scope: 'tenant', description: 'Ver los eventos de auditoría del tenant' },
+  { key: 'audit:read', resource: 'audit', action: 'read', scope: 'tenant', description: 'Ver bitácora de auditoría' },
+  { key: 'audit:export', resource: 'audit', action: 'export', scope: 'tenant', description: 'Exportar bitácora de auditoría' },
   { key: 'notifications:read', resource: 'notifications', action: 'read', scope: 'tenant', description: 'Ver historial y estado de notificaciones' },
   { key: 'notifications:retry', resource: 'notifications', action: 'retry', scope: 'tenant', description: 'Reintentar notificaciones fallidas' },
   { key: 'employees:read', resource: 'employees', action: 'read', scope: 'company', description: 'Ver empleados de la empresa' },
@@ -53,8 +56,8 @@ export const MOCK_PLATFORM_ROLES: readonly Role[] = [
     type: 'system',
     scope: 'platform',
     tenantId: null,
-    permissionKeys: ['platform-tenants:read', 'platform-roles:read', 'platform-permissions:read'],
-    permissionCount: 3,
+    permissionKeys: ['platform-tenants:read', 'platform-roles:read', 'platform-permissions:read', 'platform-audit:read'],
+    permissionCount: 4,
     createdAt: CREATED,
     updatedAt: CREATED,
   },
@@ -179,17 +182,17 @@ export const MOCK_ROLE_ASSIGNMENTS: readonly RoleAssignment[] = [
   { membershipId: 'mock-membership-supervisor', roleId: 'role-tenant-supervisor', assignedAt: UPDATED, assignedBy: 'mock-tenant-admin' },
 ];
 
-/** Acciones provisionales hasta 12-audit y una que la UI no conoce, para ver que se muestra en crudo. */
+/** Acciones de 12-audit (spec regla 3) y una que la UI no conoce, para ver que se muestra en crudo. */
 const AUDIT_MOCK_ACTIONS: readonly (readonly [action: string, resourceId: string])[] = [
-  ['role.created', 'role-tenant-supervisor'],
-  ['role.permissions.replaced', 'role-tenant-supervisor'],
-  ['role-assignment.created', 'role-tenant-supervisor'],
-  ['role.created', 'role-tenant-payroll'],
-  ['role.updated', 'role-tenant-payroll'],
-  ['role-assignment.created', 'role-tenant-payroll'],
-  ['role-assignment.deleted', 'role-tenant-payroll'],
-  ['role.deleted', 'mock-role-deleted'],
-  ['role.archived', 'mock-role-deleted'],
+  ['role.create', 'role-tenant-supervisor'],
+  ['role.permissions.update', 'role-tenant-supervisor'],
+  ['role-assignment.create', 'role-tenant-supervisor'],
+  ['role.create', 'role-tenant-payroll'],
+  ['role.update', 'role-tenant-payroll'],
+  ['role-assignment.create', 'role-tenant-payroll'],
+  ['role-assignment.delete', 'role-tenant-payroll'],
+  ['role.delete', 'mock-role-deleted'],
+  ['role.archive', 'mock-role-deleted'],
 ];
 
 function buildAuditEvents(count: number): readonly AuditEvent[] {
@@ -216,7 +219,7 @@ function withOtherTenantEvent(events: readonly AuditEvent[]): readonly AuditEven
       id: 'mock-audit-other-tenant',
       occurredAt: UPDATED,
       actorId: 'mock-other-tenant-admin',
-      action: 'role.created',
+      action: 'role.create',
       resourceType: 'role',
       resourceId: 'role-other-tenant-auditor',
       tenantId: MOCK_OTHER_TENANT_ID,
@@ -238,7 +241,7 @@ export const MOCK_AUDIT_EVENTS: readonly AuditEvent[] = /* @__PURE__ */ withOthe
  *   crear roles personalizados (FE-05-002); ver, asignar y revocar roles de membresías (FE-05-004); ver la auditoría
  *   (FE-05-006); ver y reintentar notificaciones (07-notifications, §12.4). A propósito no
  *   incluye todo el catálogo (`employees:read`, `profile:read`): permite probar la regla 6 (sin escalamiento).
- * - `superadmin` → leer roles y catálogo de plataforma (`platform-*`, contexto `platform`), nunca datos
+ * - `superadmin` → leer roles, catálogo y auditoría de plataforma (`platform-*`, contexto `platform`), nunca datos
  *   de tenants ni claves de tenant (ADR-008: conjuntos disjuntos).
  * - `employee` → ninguno de este módulo.
  */
@@ -256,7 +259,7 @@ export const MOCK_EFFECTIVE_PERMISSIONS: Readonly<Record<MockRole, readonly Perm
     'notifications:read',
     'notifications:retry',
   ],
-  superadmin: ['platform-roles:read', 'platform-permissions:read'],
+  superadmin: ['platform-roles:read', 'platform-permissions:read', 'platform-audit:read'],
   employee: [],
 };
 

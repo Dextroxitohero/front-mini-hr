@@ -18,22 +18,24 @@ export function actionLabel(action: string): string {
       return 'Eliminar';
     case 'retry':
       return 'Reintentar';
+    case 'export':
+      return 'Exportar';
     default:
       return action;
   }
 }
 
 /**
- * Etiquetas de las acciones de auditoría de roles. Los nombres son **provisionales hasta 12-audit**, que fijará el catálogo
- * de eventos: si cambian, se actualizan aquí y en los fixtures.
+ * Etiquetas de las acciones de auditoría de roles. Los nombres son los de 12-audit (spec regla 3, D-12):
+ * `<recurso>.<verbo>` en presente.
  */
 const AUDIT_ACTION_LABELS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
-  ['role.created', 'Rol creado'],
-  ['role.updated', 'Rol editado'],
-  ['role.deleted', 'Rol eliminado'],
-  ['role.permissions.replaced', 'Permisos del rol reemplazados'],
-  ['role-assignment.created', 'Rol asignado'],
-  ['role-assignment.deleted', 'Asignación de rol revocada'],
+  ['role.create', 'Rol creado'],
+  ['role.update', 'Rol editado'],
+  ['role.delete', 'Rol eliminado'],
+  ['role.permissions.update', 'Permisos del rol reemplazados'],
+  ['role-assignment.create', 'Rol asignado'],
+  ['role-assignment.delete', 'Asignación de rol revocada'],
 ]);
 
 /** Etiqueta de una acción de auditoría; una desconocida se muestra tal cual. */

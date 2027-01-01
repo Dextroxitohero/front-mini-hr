@@ -4,6 +4,7 @@ import { provideRbacApi, renderAppRoutes } from '@/app/__tests__/render-app-rout
 import { EMPLOYEE_NAV, PLATFORM_NAV, TENANT_NAV, type NavItem } from '@/app/layouts';
 import { SessionScopedQueryProvider } from '@/app/providers';
 import { AppRoutes } from '@/app/router';
+import { AUDIT_PERMISSIONS } from '@/modules/audit';
 import { NOTIFICATIONS_PERMISSIONS } from '@/modules/notifications';
 import { RBAC_PERMISSIONS, effectivePermissionsKey, type AuthorizationContext } from '@/modules/rbac';
 import { createMockError, createMockRbacApi, deriveAuthorizationContext } from '@/modules/rbac/mocks';
@@ -15,7 +16,10 @@ import { visibleNavItems } from '../nav';
 
 const { superadmin: SUPERADMIN, tenantAdmin: TENANT_ADMIN, employee: EMPLOYEE } = MOCK_SESSIONS;
 
-const ALL_KEYS: string[] = [...Object.values(RBAC_PERMISSIONS), ...Object.values(NOTIFICATIONS_PERMISSIONS)];
+const ALL_KEYS: string[] = [
+  // `audit:read` está en los dos módulos.
+  ...new Set([...Object.values(RBAC_PERMISSIONS), ...Object.values(NOTIFICATIONS_PERMISSIONS), ...Object.values(AUDIT_PERMISSIONS)]),
+];
 const PLATFORM_KEYS = ALL_KEYS.filter((key) => key.startsWith('platform-'));
 const TENANT_KEYS = ALL_KEYS.filter((key) => !key.startsWith('platform-'));
 
@@ -24,9 +28,11 @@ const MATRIX = [
   ['platform', '/admin', 'Inicio', null],
   ['platform', '/admin/tenants', 'Tenants', null],
   ['platform', '/admin/roles', 'Roles', 'platform-roles:read'],
+  ['platform', '/admin/auditoria', 'Auditoría', 'platform-audit:read'],
   ['tenant', '/app', 'Inicio', null],
   ['tenant', '/app/empleados', 'Empleados', null],
   ['tenant', '/app/roles', 'Roles', 'roles:read'],
+  ['tenant', '/app/auditoria', 'Auditoría', 'audit:read'],
   ['tenant', '/app/notificaciones', 'Notificaciones', 'notifications:read'],
   ['tenant', '/app/notificaciones/preferencias', 'Mis preferencias', null],
   ['self', '/me', 'Inicio', null],
@@ -151,7 +157,7 @@ describe('regla 3: plataforma y tenant no se mezclan', () => {
     provideEffective(async (session) => context(session, ALL_KEYS));
     renderAppRoutes({ initialPath: '/admin', session: SUPERADMIN });
 
-    await waitFor(() => expect(menuLabels()).toEqual(['Inicio', 'Tenants', 'Roles']));
+    await waitFor(() => expect(menuLabels()).toEqual(['Inicio', 'Tenants', 'Roles', 'Auditoría']));
     for (const link of within(menu()).getAllByRole('link')) {
       expect(link.getAttribute('href')).toMatch(/^\/admin(\/|$)/);
     }
@@ -205,7 +211,7 @@ describe('menú de cada layout según el permiso efectivo', () => {
 
 describe('falla cerrada según la tabla de estados de permissions.ts', () => {
   const OPEN = ['Inicio', 'Empleados', 'Mis preferencias'];
-  const ALL = ['Inicio', 'Empleados', 'Roles', 'Notificaciones', 'Mis preferencias'];
+  const ALL = ['Inicio', 'Empleados', 'Roles', 'Auditoría', 'Notificaciones', 'Mis preferencias'];
   const never = () => new Promise<never>(() => undefined);
   const unavailable = () => createMockError({ status: 500, code: 'INTERNAL_ERROR' });
   const invalidate = (client: QueryClient) => act(() => void client.invalidateQueries({ queryKey: effectivePermissionsKey }));

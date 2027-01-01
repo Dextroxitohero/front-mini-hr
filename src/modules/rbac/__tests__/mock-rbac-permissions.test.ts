@@ -42,7 +42,7 @@ describe('createMockRbacApi — permisos de un rol (FE-05-003, §11.2/§11.4)', 
       const employee = createMockRbacApi({ session: MOCK_SESSIONS.employee });
       expect(await captureError(employee.getRole(PAYROLL))).toMatchObject({ status: 403, code: 'FORBIDDEN' });
       const platform = createMockRbacApi({ session: MOCK_SESSIONS.superadmin });
-      expect((await platform.getRole('role-platform-superadmin')).permissionKeys).toHaveLength(3);
+      expect((await platform.getRole('role-platform-superadmin')).permissionKeys).toHaveLength(4);
     });
   });
 

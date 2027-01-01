@@ -117,6 +117,7 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
         'Crear',
         'Editar',
         'Eliminar',
+        'Exportar',
         'Reintentar',
       ]);
       expect(within(table).getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
@@ -128,12 +129,12 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
         'employees',
         'profile',
       ]);
-      expect(within(table).getAllByRole('checkbox')).toHaveLength(13);
+      expect(within(table).getAllByRole('checkbox')).toHaveLength(14);
       expect(within(table).getByRole('checkbox', { name: 'Ver roles del tenant (roles:read)' })).toBeChecked();
       expect(box(table, 'employees:read')).toBeChecked();
       expect(box(table, 'roles:create')).not.toBeChecked();
       const permissionsRow = within(table).getByRole('rowheader', { name: 'permissions' }).closest('tr')!;
-      expect(within(permissionsRow).getAllByText('No aplica')).toHaveLength(4);
+      expect(within(permissionsRow).getAllByText('No aplica')).toHaveLength(5);
     });
   });
 
@@ -427,7 +428,7 @@ describe('Matriz de permisos de un rol (FE-05-003)', () => {
       const { user } = renderPage(api, MOCK_SESSIONS.superadmin);
       const { panel } = await openMatrix(user, 'SuperAdmin', 'Ver');
       expectReadOnly(panel);
-      expect(within(panel).getAllByRole('checkbox')).toHaveLength(3);
+      expect(within(panel).getAllByRole('checkbox')).toHaveLength(5);
     });
 
     it('sin permissions:read no se ofrece la matriz ni se pide el catálogo', async () => {

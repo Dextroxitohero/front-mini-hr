@@ -26,7 +26,7 @@ const EVENT: AuditEvent = {
   id: 'ev-1',
   occurredAt: '2026-12-16T03:30:05.000Z',
   actorId: 'actor-opaco-1',
-  action: 'role.permissions.replaced',
+  action: 'role.permissions.update',
   resourceType: 'role',
   resourceId: 'rol-opaco-1',
   tenantId: MOCK_TENANT_ID,
@@ -126,20 +126,20 @@ describe('RolesAuditPage: contenido', () => {
   });
 
   it.each([
-    ['role.created', 'Rol creado'],
-    ['role.updated', 'Rol editado'],
-    ['role.deleted', 'Rol eliminado'],
-    ['role.permissions.replaced', 'Permisos del rol reemplazados'],
-    ['role-assignment.created', 'Rol asignado'],
-    ['role-assignment.deleted', 'Asignación de rol revocada'],
-    ['role.archived', 'role.archived'],
+    ['role.create', 'Rol creado'],
+    ['role.update', 'Rol editado'],
+    ['role.delete', 'Rol eliminado'],
+    ['role.permissions.update', 'Permisos del rol reemplazados'],
+    ['role-assignment.create', 'Rol asignado'],
+    ['role-assignment.delete', 'Asignación de rol revocada'],
+    ['role.archive', 'role.archive'],
     ['constructor', 'constructor'],
   ])('acción %s → «%s»', (action, label) => {
     expect(auditActionLabel(action)).toBe(label);
   });
 
   it('una acción, un tipo de recurso o una fecha que no conoce no rompen la vista', async () => {
-    const odd = { ...EVENT, action: 'role.archived', resourceType: 'role-template', occurredAt: 'ayer' };
+    const odd = { ...EVENT, action: 'role.archive', resourceType: 'role-template', occurredAt: 'ayer' };
     const api = mockApi();
     jest.mocked(api.listAuditEvents).mockResolvedValue(pageOf([odd]));
     renderAudit(api);
@@ -147,7 +147,7 @@ describe('RolesAuditPage: contenido', () => {
     expect(cellTexts(bodyRows(await findTable())[0]!)).toEqual([
       'Fecha no disponible',
       'actor-opaco-1',
-      'role.archived',
+      'role.archive',
       'role-template rol-opaco-1',
       'req-ev-1',
     ]);
@@ -660,16 +660,17 @@ describe('ruta /app/roles/auditoria', () => {
       { initialPath: path, session },
     );
 
-  it('se llega desde Roles, sin entrada en el menú, y se puede volver', async () => {
+  it('se llega desde Roles y se puede volver; en el menú solo está la bitácora general (FE-12-001)', async () => {
     const { user, location } = renderRoute('/app/roles', SESSION);
     const link = await screen.findByRole('link', { name: 'Ver auditoría' }, { timeout: 3000 });
-    expect(within(screen.getByRole('navigation', { name: 'Navegación de Empresa' })).queryByText(/auditoría/i)).not.toBeInTheDocument();
+    const entries = within(screen.getByRole('navigation', { name: 'Navegación de Empresa' })).getAllByRole('link', { name: /auditoría/i });
+    expect(entries.map((entry) => entry.getAttribute('href'))).toEqual(['/app/auditoria']);
 
     await user.click(link);
     expect(location.current?.pathname).toBe('/app/roles/auditoria');
     const table = await screen.findByRole('table', { name: TABLE }, { timeout: 3000 });
     expect(table).toHaveTextContent('Asignación de rol revocada');
-    expect(table).toHaveTextContent('role.archived');
+    expect(table).toHaveTextContent('role.archive');
 
     await user.click(screen.getByRole('link', { name: 'Volver a roles' }));
     expect(location.current?.pathname).toBe('/app/roles');
