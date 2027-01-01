@@ -33,7 +33,7 @@ export type DateRangeIssue = 'order' | 'too_long';
 
 export type DateRange =
   | { issue: DateRangeIssue }
-  /** Días incluidos, e instantes `from`/`to` de §13.2: el primero y el último de esos días en la zona. */
+  /** Días incluidos, e instantes de §13.2: `from`, inclusivo, abre el primer día; `to`, exclusivo, abre el siguiente al último. */
   | { issue?: undefined; firstDay: CivilDate; lastDay: CivilDate; from: IsoInstant; to: IsoInstant };
 
 /**
@@ -51,7 +51,7 @@ export function resolveDateRange(
     return { issue: 'order' };
   }
   const start = startOfDay(firstDay, timeZone);
-  const end = startOfDay(addDays(lastDay, 1), timeZone) - 1;
+  const end = startOfDay(addDays(lastDay, 1), timeZone);
   if (end - start > AUDIT_MAX_RANGE_DAYS * DAY_MS) {
     return { issue: 'too_long' };
   }

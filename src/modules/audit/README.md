@@ -12,7 +12,7 @@ Visor de la bitácora (FE-12-001) según `contracts/API.md` §13 (`propuesto`) y
 - **Filtros en la URL**: `actorId`, `resourceType`, `resourceId`, `action`, `outcome`, `from` y `to`. Un valor no válido se ignora
   y se avisa cuál es. Se aplican juntos con «Aplicar filtros».
 - **Fechas**: `from` y `to` son fechas civiles (`YYYY-MM-DD`), ambas incluidas, en la zona de la sesión (`useSessionTimeZone`). A la
-  API van como el primer y el último milisegundo de esos días. Sin fechas no se envían y el servidor aplica los últimos 30 días; con
+  API van como el inicio del día `from` (inclusivo) y el inicio del día siguiente a `to` (exclusivo, §13.2). Sin fechas no se envían y el servidor aplica los últimos 30 días; con
   una sola, el cliente completa la otra (hasta hoy, o los 30 días que acaban en `to`). Máximo 366 días.
 - **Sin valores**: `parse.ts` copia solo los campos de §13.1; de cada cambio, `field` y `change`. Un `change` desconocido se
   muestra como «Otro cambio», sin el texto recibido.

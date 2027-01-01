@@ -67,7 +67,14 @@ describe('lista', () => {
       items.forEach((item) => expect(item).toMatchObject(filter));
     }
     expect((await api.listEvents({ actorId: 'nadie' })).items).toEqual([]);
-    expect((await api.listEvents({ from: ago(2), to: ago(1) })).items.every((e) => e.occurredAt >= ago(2) && e.occurredAt <= ago(1))).toBe(true);
+  });
+
+  it('from es inclusivo y to exclusivo', async () => {
+    const at = (id: string, occurredAt: string) => ({ ...buildMockAuditEvents(NOW)[0]!, id, occurredAt });
+    const before = new Date(Date.parse(ago(1)) - 1).toISOString();
+    const api = create({ events: [at('from', ago(2)), at('antes-de-to', before), at('to', ago(1))] });
+    const { items } = await api.listEvents({ from: ago(2), to: ago(1) });
+    expect(items.map(({ id }) => id)).toEqual(['antes-de-to', 'from']);
   });
 
   it.each<[AuditEventListParams, string, string]>([
@@ -77,7 +84,8 @@ describe('lista', () => {
     [{ outcome: 'x' as 'denied' }, 'outcome', 'invalid'],
     [{ resourceType: 'tenant' }, 'resourceType', 'invalid'],
     [{ actorId: 'a\u0000' }, 'actorId', 'invalid'],
-    [{ resourceId: 'x'.repeat(129) }, 'resourceId', 'invalid'],
+    [{ actorId: 'x'.repeat(129) }, 'actorId', 'invalid'],
+    [{ resourceId: 'x'.repeat(257) }, 'resourceId', 'invalid'],
     [{ to: 'ayer' }, 'to', 'invalid'],
     [{ from: 'ayer' }, 'from', 'invalid'],
     [{ from: ago(1), to: ago(2) }, 'from', 'invalid'],

@@ -18,6 +18,7 @@ import {
   AUDIT_DEFAULT_RANGE_DAYS,
   AUDIT_MAX_RANGE_DAYS,
   AUDIT_OUTCOMES,
+  AUDIT_RESOURCE_ID_MAX_LENGTH,
   AUDIT_RESOURCE_TYPES,
   isAuditFilterId,
   type AuditEvent,
@@ -99,7 +100,7 @@ function readOffset(cursor: string | undefined): number {
   return offset;
 }
 
-/** Sin `to`, hasta ahora; sin `from`, los 30 días anteriores a `to`. */
+/** `from` inclusivo y `to` exclusivo. Sin `to`, hasta ahora; sin `from`, los 30 días anteriores a `to`. */
 function readRange({ from, to }: AuditEventListParams, now: Date): { start: number; end: number } {
   const end = to === undefined ? now.getTime() : Date.parse(to);
   const start = from === undefined ? end - AUDIT_DEFAULT_RANGE_DAYS * DAY_MS : Date.parse(from);
@@ -125,7 +126,7 @@ function checkFilters(params: AuditEventListParams): void {
   }
   for (const field of ['actorId', 'resourceId', 'requestId'] as const) {
     const value = params[field];
-    if (value !== undefined && !isAuditFilterId(value)) {
+    if (value !== undefined && !isAuditFilterId(value, field === 'resourceId' ? AUDIT_RESOURCE_ID_MAX_LENGTH : undefined)) {
       throw invalid(field);
     }
   }
@@ -180,7 +181,7 @@ export function createMockAuditApi({
           const time = Date.parse(event.occurredAt);
           return (
             time >= start &&
-            time <= end &&
+            time < end &&
             (actorId === undefined || event.actor.id === actorId) &&
             Object.entries(wanted).every(([field, value]) => value === undefined || event[field as keyof typeof wanted] === value)
           );

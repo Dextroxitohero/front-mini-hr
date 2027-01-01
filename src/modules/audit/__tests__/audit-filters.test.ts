@@ -11,10 +11,10 @@ describe('periodo', () => {
   });
 
   it.each([
-    [MX, '2026-12-01T06:00:00.000Z', '2026-12-16T05:59:59.999Z'],
-    ['UTC', '2026-12-01T00:00:00.000Z', '2026-12-15T23:59:59.999Z'],
-    ['Pacific/Kiritimati', '2026-11-30T10:00:00.000Z', '2026-12-15T09:59:59.999Z'],
-    ['Pacific/Pago_Pago', '2026-12-01T11:00:00.000Z', '2026-12-16T10:59:59.999Z'],
+    [MX, '2026-12-01T06:00:00.000Z', '2026-12-16T06:00:00.000Z'],
+    ['UTC', '2026-12-01T00:00:00.000Z', '2026-12-16T00:00:00.000Z'],
+    ['Pacific/Kiritimati', '2026-11-30T10:00:00.000Z', '2026-12-15T10:00:00.000Z'],
+    ['Pacific/Pago_Pago', '2026-12-01T11:00:00.000Z', '2026-12-16T11:00:00.000Z'],
   ])('en %s, días completos de la zona', (timeZone, from, to) => {
     expect(parse({ from: '2026-12-01', to: '2026-12-15' }, timeZone).params).toEqual({ from, to });
   });
@@ -22,17 +22,22 @@ describe('periodo', () => {
   it('un solo día', () => {
     expect(parse({ from: '2026-12-01', to: '2026-12-01' }, 'UTC').params).toEqual({
       from: '2026-12-01T00:00:00.000Z',
-      to: '2026-12-01T23:59:59.999Z',
+      to: '2026-12-02T00:00:00.000Z',
     });
   });
 
-  it('cambio de horario: un día de 25 horas y uno que empieza a la 01:00', () => {
+  it('cambio de horario: días de 25 y de 23 horas, y uno que empieza a la 01:00', () => {
     expect(parse({ from: '2026-11-01', to: '2026-11-01' }, 'America/New_York').params).toEqual({
       from: '2026-11-01T04:00:00.000Z',
-      to: '2026-11-02T04:59:59.999Z',
+      to: '2026-11-02T05:00:00.000Z',
     });
-    // En La Habana el reloj pasa de las 23:59 a la 01:00.
+    expect(parse({ from: '2026-03-08', to: '2026-03-08' }, 'America/New_York').params).toEqual({
+      from: '2026-03-08T05:00:00.000Z',
+      to: '2026-03-09T04:00:00.000Z',
+    });
+    // En La Habana el reloj pasa de las 23:59 a la 01:00: vale como inicio y como fin exclusivo del día anterior.
     expect(parse({ from: '2026-03-08', to: '2026-03-08' }, 'America/Havana').params.from).toBe('2026-03-08T05:00:00.000Z');
+    expect(parse({ from: '2026-03-07', to: '2026-03-07' }, 'America/Havana').params.to).toBe('2026-03-08T05:00:00.000Z');
   });
 
   it('con un solo extremo completa el otro: hasta hoy en la zona, o 30 días', () => {
@@ -42,11 +47,21 @@ describe('periodo', () => {
   });
 
   it('366 días valen; 367 no', () => {
-    expect(parse({ from: '2026-01-01', to: '2027-01-01' }).issues).toEqual({});
+    // 366 días exactos entre los dos instantes: el máximo de §13.2.
+    expect(parse({ from: '2026-01-01', to: '2027-01-01' })).toMatchObject({
+      issues: {},
+      params: { from: '2026-01-01T06:00:00.000Z', to: '2027-01-02T06:00:00.000Z' },
+    });
     const { values, params, issues } = parse({ from: '2026-01-01', to: '2027-01-02', outcome: 'denied' });
     expect(values).toEqual({ outcome: 'denied' });
     expect(params).toEqual({ outcome: 'denied' });
     expect(issues).toEqual({ from: expect.stringContaining('366'), to: expect.stringContaining('366') });
+  });
+
+  it('el máximo se mide entre instantes, como en el servidor: 366 días con dos cambios a invierno lo superan en una hora', () => {
+    const range = { from: '2027-11-07', to: '2028-11-06' };
+    expect(parse(range, 'UTC').issues).toEqual({});
+    expect(Object.keys(parse(range, 'America/New_York').issues)).toEqual(['from', 'to']);
   });
 
   it.each([
@@ -77,10 +92,11 @@ describe('demás filtros', () => {
       values: { actorId: 'usr-1', action: 'role.create', resourceType: 'role', outcome: 'succeeded' },
       issues: {},
     });
-    const invalid = parse({ actorId: 'a\u0007b', resourceId: 'x'.repeat(129), action: 'constructor', resourceType: 'x', outcome: 'x' });
+    const invalid = parse({ actorId: 'a\u0007b', resourceId: 'x'.repeat(257), action: 'constructor', resourceType: 'x', outcome: 'x' });
     expect(invalid.params).toEqual({});
     expect(Object.keys(invalid.issues)).toEqual(['actorId', 'resourceType', 'resourceId', 'action', 'outcome']);
-    expect(parse({ resourceId: 'x'.repeat(128) }).issues).toEqual({});
+    expect(parse({ actorId: 'x'.repeat(128), resourceId: 'x'.repeat(256) }).issues).toEqual({});
+    expect(parse({ actorId: 'x'.repeat(129) }).issues).toEqual({ actorId: expect.stringContaining('128') });
   });
 
   it('la URL solo lleva los filtros conocidos, y un tenantId se ignora', () => {

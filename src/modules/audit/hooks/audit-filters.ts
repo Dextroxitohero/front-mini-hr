@@ -4,6 +4,7 @@ import {
   AUDIT_ID_MAX_LENGTH,
   AUDIT_MAX_RANGE_DAYS,
   AUDIT_OUTCOMES,
+  AUDIT_RESOURCE_ID_MAX_LENGTH,
   AUDIT_RESOURCE_TYPES,
   isAuditFilterId,
   type AuditEventFilters,
@@ -28,7 +29,10 @@ export const FILTER_LABELS: Readonly<Record<AuditFilterName, string>> = {
   to: 'Hasta',
 };
 
-const INVALID_ID = `Usa hasta ${AUDIT_ID_MAX_LENGTH} caracteres, sin saltos de línea ni otros caracteres de control.`;
+const idRule = (maxLength: number) => ({
+  isValid: (value: string) => isAuditFilterId(value, maxLength),
+  message: `Usa hasta ${maxLength} caracteres, sin saltos de línea ni otros caracteres de control.`,
+});
 const UNKNOWN_OPTION = 'Elige una opción de la lista.';
 const INVALID_DATE = 'Escribe una fecha válida.';
 const RANGE_MESSAGES: Readonly<Record<DateRangeIssue, string>> = {
@@ -41,9 +45,9 @@ const isOneOf = (known: readonly string[]) => (value: string) => known.includes(
 const isFilterDate = (value: string) => isCivilDate(value) && value.startsWith('2');
 
 const RULES: Readonly<Record<AuditFilterName, { isValid: (value: string) => boolean; message: string }>> = {
-  actorId: { isValid: isAuditFilterId, message: INVALID_ID },
+  actorId: idRule(AUDIT_ID_MAX_LENGTH),
   resourceType: { isValid: isOneOf(AUDIT_RESOURCE_TYPES), message: UNKNOWN_OPTION },
-  resourceId: { isValid: isAuditFilterId, message: INVALID_ID },
+  resourceId: idRule(AUDIT_RESOURCE_ID_MAX_LENGTH),
   action: { isValid: isOneOf(AUDIT_ACTIONS), message: UNKNOWN_OPTION },
   outcome: { isValid: isOneOf(AUDIT_OUTCOMES), message: UNKNOWN_OPTION },
   from: { isValid: isFilterDate, message: INVALID_DATE },

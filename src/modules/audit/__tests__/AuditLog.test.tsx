@@ -261,7 +261,7 @@ describe('filtros y URL', () => {
     const filters = { actorId: ACTOR, resourceType: 'role', resourceId: 'role-1', action: 'role.permissions.update', outcome: 'succeeded' };
     await waitFor(() =>
       expect(list).toHaveBeenLastCalledWith(
-        { ...filters, from: '2026-12-01T06:00:00.000Z', to: '2026-12-16T05:59:59.999Z', limit: 20 },
+        { ...filters, from: '2026-12-01T06:00:00.000Z', to: '2026-12-16T06:00:00.000Z', limit: 20 },
         expect.anything(),
       ),
     );
